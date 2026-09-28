@@ -65,6 +65,11 @@ _INHERITABLE_PACKAGE_FIELDS = [
 
 _INHERITED_DIR = "_rules_rs_inherited"
 
+def _inside_source(source, root):
+    return paths.starts_with(str(source), str(root)) and (
+        not source.exists or paths.starts_with(str(source.realpath), str(root.realpath))
+    )
+
 def inherit_workspace_package_fields(rctx, cargo_toml, workspace_cargo_toml, workspace_dir, package_dir, source_root = "."):
     """Resolve inherited metadata and copy workspace files into the member's Bazel package."""
     workspace_package = workspace_cargo_toml.get("workspace", {}).get("package", {})
@@ -90,7 +95,7 @@ def inherit_workspace_package_fields(rctx, cargo_toml, workspace_cargo_toml, wor
 
         source = workspace_dir.get_child(inherited)
         root = rctx.path(source_root)
-        if not paths.starts_with(str(source), str(root)) or (source.exists and not paths.starts_with(str(source.realpath), str(root.realpath))):
+        if not _inside_source(source, root):
             fail("workspace.package.%s resolves outside the source checkout: %s" % (field, inherited))
         if field == "readme" and not source.exists:
             # Cargo exposes an explicitly named README even if it is missing.
@@ -132,6 +137,34 @@ def _package_readme(package, package_dir):
                 break
     return readme
 
+def _metadata_license_file(rctx, package_dir, path):
+    if path == None or (type(path) == "dict" and path.get("workspace") == True):
+        return None
+    if type(path) != "string" or not path or paths.is_absolute(path):
+        fail("package.license-file must be a nonempty relative path")
+    source = package_dir.get_child(path)
+    local_root = getattr(rctx.attr, "path", "")
+    if local_root:
+        # A local repository symlinks the crate's children, but not its parent.
+        if not paths.starts_with(str(source), str(package_dir)):
+            source = rctx.path(local_root).get_child(path)
+    elif not _inside_source(source, rctx.path(".")):
+        fail("package.license-file resolves outside the source checkout: " + path)
+    if not source.exists or source.is_dir:
+        fail("package.license-file must name an existing file: " + path)
+
+    # Inheritance already made this file addressable in the member's Bazel package.
+    if path == _INHERITED_DIR + "/license-file" and not any([source.dirname.get_child(name).exists for name in ["BUILD", "BUILD.bazel"]]):
+        return path
+
+    # An explicit path can cross a Bazel package boundary.
+    dest = "__rules_rs_cargo_license.txt"
+    if dest != path:
+        if dest in [entry.basename.lower() for entry in package_dir.readdir()]:
+            fail("%s already contains %s, which rules_rs uses for license metadata" % (package_dir, dest))
+        rctx.template(package_dir.get_child(dest), source, executable = False)
+    return dest
+
 def cargo_build_file_values(rctx, cargo_toml, gen_binaries, package_path = "", gen_build_script = None):
     package_dir = rctx.path(package_path or ".")
     package = cargo_toml["package"]
@@ -141,6 +174,7 @@ def cargo_build_file_values(rctx, cargo_toml, gen_binaries, package_path = "", g
     name = package["name"]
     version = package_version(package)
     parsed_version = parse_full_version(version)
+    license_expression = package.get("license", "")
     license_file = package.get("license-file")
 
     cargo_toml_env_vars = {
@@ -154,7 +188,7 @@ def cargo_build_file_values(rctx, cargo_toml, gen_binaries, package_path = "", g
         "CARGO_PKG_DESCRIPTION": package.get("description", "").replace("\n", "\\"),
         "CARGO_PKG_HOMEPAGE": package.get("homepage", ""),
         "CARGO_PKG_REPOSITORY": package.get("repository", ""),
-        "CARGO_PKG_LICENSE": package.get("license", ""),
+        "CARGO_PKG_LICENSE": license_expression,
         # Keep the table from `license-file.workspace = true` out of the environment.
         # Once callers resolve inherited paths, `package.get("license-file", "")` suffices.
         "CARGO_PKG_LICENSE_FILE": license_file if type(license_file) == "string" else "",
@@ -221,6 +255,8 @@ def cargo_build_file_values(rctx, cargo_toml, gen_binaries, package_path = "", g
             "has_lib": repr(has_lib),
             "is_proc_macro": repr(is_proc_macro),
             "links": repr(links),
+            "license_expression": repr(license_expression if type(license_expression) == "string" else ""),
+            "license_file": repr(_metadata_license_file(rctx, package_dir, package.get("license-file", package.get("license_file")))),
         },
     )
 
@@ -228,6 +264,8 @@ _RUST_CRATE_MACRO_CALL = """{indent}rust_crate(
 {indent}    name = {name},
 {indent}    crate_name = {crate_name},
 {indent}    purl = {purl},
+{indent}    license_expression = {license_expression},
+{indent}    license_file = {license_file},
 {indent}    version = {version},
 {indent}    crate_visibility = {crate_visibility},
 {indent}    aliases = {{
@@ -311,6 +349,8 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
         name = values["name"],
         crate_name = values["crate_name"],
         purl = values["purl"],
+        license_expression = values["license_expression"],
+        license_file = values["license_file"],
         version = values["version"],
         aliases = list_indent.join(['"%s": "%s"' % kv for kv in attr.aliases.items()]),
         deps = list_indent.join(['"%s"' % d for d in sorted(deps)]),
