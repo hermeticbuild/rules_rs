@@ -287,6 +287,18 @@ rust_library(
 The selection follows each member manifest for both virtual and non-virtual
 workspaces. Workspace lints are not applied to members that do not opt in.
 
+### Cargo license metadata
+
+Generated Rust libraries and binaries expose Cargo license metadata through their
+`package_metadata` attribute. The metadata preserves complete expressions such as
+`MIT OR Apache-2.0` and the contents of `license-file`. A file-only declaration uses
+`NOASSERTION`; a package with neither field has no license attribute.
+
+Registry, local, and Git crates use the same metadata generation. For an
+inherited Git license, the collector reads the same file that Cargo’s environment
+variables expose to the crate. An explicit license file can live in another
+Bazel package or alongside a local crate.
+
 ## rust-analyzer
 
 See the upstream `rules_rust` rust-analyzer docs for editor setup details:
