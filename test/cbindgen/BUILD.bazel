@@ -1,0 +1,58 @@
+load("@bazel_lib//lib:diff_test.bzl", "diff_test")
+load("@rules_rs//rs:rust_cbindgen.bzl", "rust_cbindgen")
+load("@rules_rs//rs:rust_library.bzl", "rust_library")
+
+exports_files([
+    "Cargo.lock",
+    "Cargo.toml",
+])
+
+rust_library(
+    name = "direct",
+    srcs = ["direct.rs"],
+    edition = "2021",
+)
+
+rust_library(
+    name = "dependency",
+    srcs = ["dependency.rs"],
+    edition = "2021",
+)
+
+rust_library(
+    name = "bindings",
+    srcs = ["bindings.rs"],
+    edition = "2021",
+    deps = [":dependency"],
+)
+
+rust_cbindgen(
+    name = "direct_header",
+    out = "direct.h",
+    cbindgen = "@cbindgen_test_crates//cbindgen-0.29.2__cbindgen",
+    config = "cbindgen.toml",
+    rust_target = ":direct",
+)
+
+rust_cbindgen(
+    name = "dependency_header",
+    out = "dependency.hpp",
+    cbindgen = "@cbindgen_test_crates//cbindgen-0.29.2__cbindgen",
+    config = "cbindgen.toml",
+    crate_id = "bindings 0.1.0",
+    language = "c++",
+    rust_target = ":bindings",
+    deps = {":dependency": "dependency 0.2.0"},
+)
+
+diff_test(
+    name = "direct_header_test",
+    file1 = ":direct_header",
+    file2 = "direct.expected.h",
+)
+
+diff_test(
+    name = "dependency_header_test",
+    file1 = ":dependency_header",
+    file2 = "dependency.expected.hpp",
+)
