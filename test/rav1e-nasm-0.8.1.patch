@@ -23,15 +23,18 @@
 -
 +
      // cc is better at finding the correct archiver
-@@ -247,6 +255,11 @@
+@@ -247,6 +255,14 @@
  #[allow(unused_variables)]
  fn main() {
    built::write_built_file().expect("Failed to acquire build-time information");
 +  let built_path = Path::new(&env::var("OUT_DIR").unwrap()).join("built.rs");
-+  let built_info = fs::read_to_string(&built_path).unwrap();
-+  let rustc = env::var("RUSTC").unwrap();
-+  let rustc_name = Path::new(&rustc).file_name().unwrap().to_str().unwrap();
-+  fs::write(&built_path, built_info.replace(&rustc, rustc_name)).unwrap();
++  let mut built_info = fs::read_to_string(&built_path).unwrap();
++  for key in ["RUSTC", "RUSTDOC"] {
++    let tool = env::var(key).unwrap();
++    let name = Path::new(&tool).file_name().unwrap().to_str().unwrap();
++    built_info = built_info.replace(&tool, name);
++  }
++  fs::write(&built_path, built_info).unwrap();
 -
 +
    let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
