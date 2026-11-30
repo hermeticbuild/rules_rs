@@ -278,10 +278,12 @@ def _miri_compile_action(
 
 def _miri_rustc_compile_toolchain(toolchain, rust_toolchain, sysroot, target_triple):
     parsed_target = _parse_triple(target_triple)
+    compile_files = depset([sysroot], transitive = [toolchain.all_files])
     fields = structs.to_dict(rust_toolchain)
     fields.update({
-        "all_files": depset([sysroot], transitive = [toolchain.all_files]),
+        "all_files": compile_files,
         "channel": "nightly",
+        "compile_files": compile_files,
         "process_wrapper": toolchain.process_wrapper,
         "rust_std": [],
         "rustc": toolchain.miri,
