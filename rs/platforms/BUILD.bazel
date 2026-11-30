@@ -16,5 +16,6 @@ bzl_library(
     visibility = ["//visibility:public"],
     deps = [
         "@rules_rust//rust/platform:bzl_lib",
+        "@rules_rust//rust/private:bzl_lib",
     ],
 )
