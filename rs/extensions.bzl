@@ -482,6 +482,12 @@ crate.annotation(
                         crate_visibility,
                     ))
 
+    for rename, fq in sorted(workspace_resolution.workspace_dep_by_rename.items()):
+        # A crate's own name takes precedence over a rename that happens to match it.
+        if rename in resolved_facts.versions_by_name:
+            continue
+        aliases.append((rename, "//" + fq, package_by_fq[fq]["visibility"]))
+
     for package in cargo_metadata["packages"]:
         package_dir = _manifest_package_dir(package["manifest_path"], repo_root)
         bazel_package = paths.join(workspace_package, package_dir).removesuffix("/")

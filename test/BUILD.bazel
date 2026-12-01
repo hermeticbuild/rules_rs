@@ -335,6 +335,38 @@ verify_alias(
     expected_label = "//workspace_renamed_path_dep_aliases/dep-crate",
 )
 
+# `itoa_1 = { package = "itoa", version = "1" }` gets its own hub alias, and the
+# un-renamed `itoa = "0.4"` keeps `itoa` even though itoa 1 sorts after it.
+genquery(
+    name = "workspace_renamed_registry_dep_aliases_itoa",
+    expression = "deps(@workspace_renamed_registry_dep_aliases//itoa, 1)",
+    scope = ["@workspace_renamed_registry_dep_aliases//itoa"],
+)
+
+genquery(
+    name = "workspace_renamed_registry_dep_aliases_itoa_1",
+    expression = "deps(@workspace_renamed_registry_dep_aliases//itoa_1, 1)",
+    scope = ["@workspace_renamed_registry_dep_aliases//itoa_1"],
+)
+
+genrule(
+    name = "verify_workspace_renamed_registry_dep_aliases",
+    srcs = [
+        ":workspace_renamed_registry_dep_aliases_itoa",
+        ":workspace_renamed_registry_dep_aliases_itoa_1",
+    ],
+    outs = ["verify_workspace_renamed_registry_dep_aliases.txt"],
+    cmd = """
+        grep -q 'workspace_renamed_registry_dep_aliases//itoa-0.4.8' $(location :workspace_renamed_registry_dep_aliases_itoa)
+        grep -q 'workspace_renamed_registry_dep_aliases//itoa-1.0.19' $(location :workspace_renamed_registry_dep_aliases_itoa_1)
+        echo ok > $@
+    """,
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)
+
 verify_alias_absent(
     name = "verify_self_dev_dependency_no_self_alias",
     aliases = self_dev_dependency_aliases(package_name = "self_dev_dependency/mycrate"),
@@ -474,6 +506,7 @@ filegroup(
             ":verify_rust_analyzer_toolchain",
             ":verify_vendored_workspace_dep",
             ":verify_workspace_member_annotation_features",
+            ":verify_workspace_renamed_registry_dep_aliases",
         ],
     }),
 )

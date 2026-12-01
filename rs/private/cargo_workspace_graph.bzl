@@ -468,6 +468,8 @@ def resolve_cargo_workspace_members(
 
     workspace_versions = {p["name"]: locked_dependency_versions(p, resolver_versions_by_name) for p in workspace_members}
     default_workspace_dep_by_name = {}
+    renamed_default_workspace_dep_by_name = {}
+    workspace_dep_by_rename = {}
     workspace_dep_labels_by_triple = {triple: set() for triple in platform_triples}
 
     for package in cargo_metadata["packages"]:
@@ -511,9 +513,22 @@ def resolve_cargo_workspace_members(
             resolution.feature_seeds.append((features, match.mask))
             if materialize_workspace_members or not is_first_party_dep:
                 dep["bazel_target"] = "%s%s" % (dep_label_prefix, dep_fq)
-                default_workspace_dep_by_name[dep_name] = max(default_workspace_dep_by_name.get(dep_name, ""), dep_fq)
+                rename = dep.get("rename")
+                if rename and rename != dep_name:
+                    # A renamed dependency (`rand_09 = { package = "rand", ... }`) gets a hub
+                    # alias under its rename. It only claims the package-named alias when no
+                    # workspace member depends on that crate under its own name.
+                    workspace_dep_by_rename[rename] = max(workspace_dep_by_rename.get(rename, ""), dep_fq)
+                    renamed_default_workspace_dep_by_name[dep_name] = max(renamed_default_workspace_dep_by_name.get(dep_name, ""), dep_fq)
+                    workspace_dep_label = dep["bazel_target"]
+                else:
+                    default_workspace_dep_by_name[dep_name] = max(default_workspace_dep_by_name.get(dep_name, ""), dep_fq)
+                    workspace_dep_label = dep_label_prefix + dep_name
                 for triple in match.matches:
-                    workspace_dep_labels_by_triple[triple].add(dep_label_prefix + dep_name)
+                    workspace_dep_labels_by_triple[triple].add(workspace_dep_label)
+
+    for dep_name, dep_fq in renamed_default_workspace_dep_by_name.items():
+        default_workspace_dep_by_name.setdefault(dep_name, dep_fq)
 
     for crate, annotation_versions in annotations.items():
         for version_key, annotation in annotation_versions.items():
@@ -551,6 +566,7 @@ def resolve_cargo_workspace_members(
     return struct(
         workspace_dep_labels_by_triple = workspace_dep_labels_by_triple,
         default_workspace_dep_by_name = default_workspace_dep_by_name,
+        workspace_dep_by_rename = workspace_dep_by_rename,
     )
 
 def workspace_dep_data(
