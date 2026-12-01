@@ -21,6 +21,9 @@ load("//:workspace_lints_test.bzl", "inherited_workspace_lints_test", "opted_out
 
 target_triple_constraints_test()
 
+# Added to itoa's compile_data by a crate.annotation in MODULE.bazel.
+exports_files(["annotation_compile_data.txt"])
+
 build_test(
     name = "library_notice_test",
     targets = ["@default_rust_toolchains//:library_notice"],
@@ -258,6 +261,51 @@ genrule(
     }),
 )
 
+[
+    genquery(
+        name = "%s_itoa_annotation_compile_data" % hub,
+        expression = 'attr("compile_data", "annotation_compile_data.txt", deps(%s))' % crate,
+        scope = [crate],
+    )
+    for hub, crate in [
+        ("registry", "@cfg_feature_target_dep//itoa-1.0.15"),
+        ("git", "@git_non_workspace_root//itoa-1.0.18"),
+    ]
+]
+
+[
+    genquery(
+        name = "%s_itoa_annotation_disable_pipelining" % hub,
+        expression = 'attr("disable_pipelining", "1", deps(%s))' % crate,
+        scope = [crate],
+    )
+    for hub, crate in [
+        ("registry", "@cfg_feature_target_dep//itoa-1.0.15"),
+        ("git", "@git_non_workspace_root//itoa-1.0.18"),
+    ]
+]
+
+genrule(
+    name = "verify_annotation_compile_data_disable_pipelining",
+    srcs = [
+        ":git_itoa_annotation_compile_data",
+        ":git_itoa_annotation_disable_pipelining",
+        ":registry_itoa_annotation_compile_data",
+        ":registry_itoa_annotation_disable_pipelining",
+    ],
+    outs = ["verify_annotation_compile_data_disable_pipelining.txt"],
+    cmd = """
+        for f in $(SRCS); do
+            grep -q 'itoa' $$f
+        done
+        echo ok > $@
+    """,
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)
+
 genrule(
     name = "verify_cfg_feature_target_dep",
     srcs = [":cfg_feature_target_dep_inner_deps"],
@@ -466,6 +514,7 @@ filegroup(
     ] + select({
         "@platforms//os:windows": [],
         "//conditions:default": [
+            ":verify_annotation_compile_data_disable_pipelining",
             ":verify_annotation_platform_controls",
             ":verify_annotation_tags",
             ":verify_cfg_feature_target_dep",

@@ -42,6 +42,7 @@ def rust_crate(
         binaries,
         use_legacy_rules_rust_platforms,
         extra_compile_data = [],
+        disable_pipelining = False,
         rustc_env = {},
         skip_deps_verification = False,
         crate_visibility = ["//visibility:public"]):
@@ -216,6 +217,8 @@ def rust_crate(
             (_rust_proc_macro if skip_deps_verification else rust_proc_macro)(**kwargs)
         else:
             kwargs["link_deps"] = link_deps
+            if disable_pipelining:
+                kwargs["disable_pipelining"] = True
             (_rust_library if skip_deps_verification else rust_library)(**kwargs)
 
     binary_lib_dep = [name] if has_lib else []

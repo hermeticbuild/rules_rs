@@ -269,6 +269,15 @@ crate.annotation(
     repositories = ["build_script_aliases"],
 )
 crate.annotation(
+    compile_data = ["//:annotation_compile_data.txt"],
+    crate = "itoa",
+    disable_pipelining = True,
+    repositories = [
+        "cfg_feature_target_dep",
+        "git_non_workspace_root",
+    ],
+)
+crate.annotation(
     crate = "tokenizers",
     workspace_cargo_toml = "tokenizers/Cargo.toml",
 )
