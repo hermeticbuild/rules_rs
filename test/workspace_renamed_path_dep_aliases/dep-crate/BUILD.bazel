@@ -1,5 +1,5 @@
 load("@rules_rs//rs:rust_library.bzl", "rust_library")
-load("@workspace_renamed_path_dep_aliases//:defs.bzl", "aliases", "all_crate_deps")
+load("@workspace_renamed_path_dep_aliases//dep-crate:data.bzl", "aliases", "all_crate_deps")
 
 package(default_visibility = ["//visibility:public"])
 
