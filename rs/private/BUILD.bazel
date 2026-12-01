@@ -381,7 +381,10 @@ bzl_library(
     name = "annotations",
     srcs = ["annotations.bzl"],
     visibility = ["//rs:__subpackages__"],
-    deps = ["@bazel_skylib//lib:structs"],
+    deps = [
+        ":select_utils",
+        "@bazel_skylib//lib:structs",
+    ],
 )
 
 bzl_library(

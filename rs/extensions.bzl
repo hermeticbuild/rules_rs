@@ -1110,7 +1110,11 @@ _annotation_select = tag_class(
     doc = "A collection of build attributes applied to a crate for selected platform triples. Source attributes such as patches and workspace_cargo_toml belong on crate.annotation.",
     attrs = _ANNOTATION_COMMON_ATTRS | {
         "triples": attr.string_list(
-            doc = "Platform triples to which the annotation applies.",
+            doc = "Platform triples to which the annotation applies. An entry that is a label " +
+                  "(`@repo//pkg:name`, or `//pkg:name` in the root module) names a `config_setting` " +
+                  "instead, such as one gated on a flag. Entries of that kind are rendered in a " +
+                  "`select()` of their own, so they must not match together with one another, and " +
+                  "`crate_features` cannot be selected on them.",
             mandatory = True,
         ),
     } | _ANNOTATION_SELECTABLE_ATTRS,
