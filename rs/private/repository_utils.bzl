@@ -206,7 +206,7 @@ _RUST_CRATE_MACRO_CALL = """{indent}rust_crate(
 {indent}    edition = {edition},
 {rustc_env_attr}{indent}    rustc_flags = {rustc_flags}{conditional_rustc_flags},
 {indent}    tags = {tags},
-{indent}    target_compatible_with = RESOLVED_PLATFORMS + {target_compatible_with}{conditional_target_compatible_with},
+{disable_pipelining_attr}{indent}    target_compatible_with = RESOLVED_PLATFORMS + {target_compatible_with}{conditional_target_compatible_with},
 {indent}    links = {links},
 {indent}    build_script = {build_script},
 {indent}    build_script_data = {build_script_data}{conditional_build_script_data},
@@ -261,6 +261,7 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
     rustc_env = cargo_manifest_env | getattr(attr, "rustc_env", {})
     rustc_env_attr = "%s    rustc_env = %s,\n" % (indent, repr(rustc_env)) if rustc_env else ""
     skip_deps_verification_attr = "%s    skip_deps_verification = True,\n" % indent if skip_deps_verification else ""
+    disable_pipelining_attr = "%s    disable_pipelining = True,\n" % indent if getattr(attr, "disable_pipelining", False) else ""
 
     return _RUST_CRATE_MACRO_CALL.format(
         crate_visibility = repr([str(label) for label in attr.crate_visibility]),
@@ -286,6 +287,7 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
         rustc_flags = repr(rustc_flags),
         conditional_rustc_flags = " + " + conditional_rustc_flags if conditional_rustc_flags else "",
         tags = repr(attr.crate_tags),
+        disable_pipelining_attr = disable_pipelining_attr,
         target_compatible_with = repr(sorted(target_compatible_with)),
         conditional_target_compatible_with = " + " + conditional_target_compatible_with if conditional_target_compatible_with else "",
         links = values["links"],
@@ -349,6 +351,8 @@ rust_crate_attrs = {
     "rustc_flags_select": attr.string_list_dict(),
     "crate_tags": attr.string_list(),
     "data": attr.label_list(),
+    "disable_pipelining": attr.bool(),
+    "extra_compile_data": attr.label_list(),
     "deps": attr.label_list(),
     "deps_select": _label_list_dict(),
     "link_deps": attr.label_list(),
