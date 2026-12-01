@@ -281,6 +281,32 @@ rust_library(
 The selection follows each member manifest for both virtual and non-virtual
 workspaces. Workspace lints are not applied to members that do not opt in.
 
+## C and C++ headers from Rust
+
+`rust_cbindgen` runs a cbindgen executable in the execution configuration.
+Supply the executable from your Cargo repositories using a
+`crate.annotation(gen_binaries = ["cbindgen"], ...)` annotation.
+
+```starlark
+load("@rules_rs//rs:rust_cbindgen.bzl", "rust_cbindgen")
+
+rust_cbindgen(
+    name = "c_bindings",
+    out = "ffi.h",
+    cbindgen = "@crates//cbindgen__cbindgen",
+    config = "cbindgen.toml",
+    rust_target = ":ffi",
+)
+```
+
+By default, cbindgen parses the crate's root source and its Rust modules. Use
+`src` to select a standalone entry file. If the header needs types from other
+crates, supply their Rust targets in `deps`, keyed by label with a
+`"name version"` Cargo package identity as each value. Supply the root
+identity in `crate_id`. The rule passes the resolved edges between these
+crates to cbindgen without invoking Cargo or using the workspace lockfile as
+an action input. The config can restrict parsing further with `[parse].include`.
+
 ## rust-analyzer
 
 See the upstream `rules_rust` rust-analyzer docs for editor setup details:
