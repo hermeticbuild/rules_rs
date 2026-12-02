@@ -1,5 +1,6 @@
 load("@bazel_skylib//lib:paths.bzl", "paths")
 load("@host_cargo//:defs.bzl", "RS_HOST_CARGO_LABEL")
+load("@toml2json//toml:defs.bzl", "toml")
 load("//rs/private:annotations.bzl", "annotation_for", "build_annotation_map", "well_known_annotation_snippet_paths")
 load("//rs/private:cargo_credentials.bzl", "load_cargo_credentials")
 load(
@@ -25,7 +26,6 @@ load("//rs/private:lint_flags.bzl", "cargo_toml_lint_flags", "workspace_cargo_to
 load("//rs/private:registry_config_repository.bzl", "registry_config_repository")
 load("//rs/private:registry_utils.bzl", "CRATES_IO_REGISTRY", "registry_config_repo_name", "resolve_registry_source")
 load("//rs/private:repository_utils.bzl", "render_select", "spoke_repo_name")
-load("//rs/private:toml2json.bzl", "run_toml2json")
 load("//rs/private:visibility.bzl", "visibility_with_internal_access")
 
 def _git_repo_remote_name(remote):
@@ -212,7 +212,7 @@ def _generate_hub_and_spokes(mctx, hub, platforms, cargo_path, suggested_annotat
 
     existing_facts = getattr(mctx, "facts", {}) or {}
 
-    workspace_cargo_toml_json = run_toml2json(mctx, cfg.cargo_toml)
+    workspace_cargo_toml_json = toml.decode_file(mctx, cfg.cargo_toml)
     split_packages = split_lockfile_packages(
         hub_name,
         cargo_metadata,
@@ -236,7 +236,7 @@ def _generate_hub_and_spokes(mctx, hub, platforms, cargo_path, suggested_annotat
             # Local Cargo.toml can change without a Cargo.lock edit.
             manifest_path = paths.join(package["local_path"], "Cargo.toml")
             mctx.watch(manifest_path)
-            fact = cargo_toml_fact(run_toml2json(mctx, manifest_path))
+            fact = cargo_toml_fact(toml.decode_file(mctx, manifest_path))
         else:
             key = package["fact_key"]
             encoded_fact = existing_facts.get(key)
@@ -421,7 +421,7 @@ crate.annotation(
         if manifest_path == workspace_manifest_path:
             cargo_toml_json = workspace_cargo_toml_json
         else:
-            cargo_toml_json = run_toml2json(mctx, package["manifest_path"])
+            cargo_toml_json = toml.decode_file(mctx, package["manifest_path"])
         lints = cargo_toml_json.get("lints", {})
         package_dir = _manifest_package_dir(manifest_path, repo_root)
         bazel_package = paths.join(workspace_package, package_dir) if package_dir else workspace_package
@@ -723,13 +723,13 @@ def _crate_impl(mctx):
                 cargo_config = parsed_cargo_configs.get(effective_cargo_config)
                 if cargo_config == None:
                     mctx.watch(effective_cargo_config)
-                    cargo_config = run_toml2json(mctx, effective_cargo_config)
+                    cargo_config = toml.decode_file(mctx, effective_cargo_config)
                     parsed_cargo_configs[effective_cargo_config] = cargo_config
 
             allow_git_cli = cfg.allow_git_cli if allow_git_override == None else allow_git_override == "true"
             registries = set()
             downloads = []
-            packages = run_toml2json(mctx, cfg.cargo_lock).get("package", [])
+            packages = toml.decode_file(mctx, cfg.cargo_lock).get("package", [])
             for package in packages:
                 package["annotation"] = annotation_for(annotations, package["name"], package["version"], cfg.name)
                 source = resolve_registry_source(package.get("source"), cargo_config)

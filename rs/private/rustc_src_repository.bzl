@@ -1,5 +1,6 @@
 load("@bazel_skylib//lib:paths.bzl", "paths")
 load("@bazel_tools//tools/build_defs/repo:utils.bzl", "get_auth")
+load("@toml2json//toml:defs.bzl", "toml")
 load("//rs/platforms:triples.bzl", "ALL_TARGET_TRIPLES")
 load(
     "//rs/private:cargo_workspace_graph.bzl",
@@ -15,7 +16,6 @@ load(
 )
 load("//rs/private:repository_utils.bzl", "cargo_build_file_values", "inherit_workspace_package_fields", "render_rust_crate_call")
 load("//rs/private:rust_repository_utils.bzl", "DEFAULT_STATIC_RUST_URL_TEMPLATES")
-load("//rs/private:toml2json.bzl", "run_toml2json")
 
 _SOURCE_ROOT = "src"
 _CRATES_IO_INDEX = "registry+https://github.com/rust-lang/crates.io-index"
@@ -145,7 +145,7 @@ def _crate_name(package_name, values):
     return repr(package_name.replace("-", "_"))
 
 def _cargo_build_values(rctx, bazel_package, workspace_cargo_toml, target_name):
-    cargo_toml = run_toml2json(rctx, paths.join(bazel_package, "Cargo.toml"))
+    cargo_toml = toml.decode_file(rctx, paths.join(bazel_package, "Cargo.toml"))
     cargo_toml = inherit_workspace_package_fields(cargo_toml, workspace_cargo_toml)
     package = cargo_toml["package"]
     cargo = cargo_build_file_values(
@@ -277,8 +277,8 @@ def _generate_source_stdlib_build_files(rctx, source_root, root_build):
     cargo_metadata = json.decode(result.stdout)
     workspace_cargo_metadata = _workspace_cargo_metadata(cargo_metadata)
     workspace_root = normalize_path(rctx.path(source_root))
-    workspace_cargo_toml = run_toml2json(rctx, paths.join(source_root, "library/Cargo.toml"))
-    lock_packages = run_toml2json(rctx, paths.join(source_root, "library/Cargo.lock")).get("package", [])
+    workspace_cargo_toml = toml.decode_file(rctx, paths.join(source_root, "library/Cargo.toml"))
+    lock_packages = toml.decode_file(rctx, paths.join(source_root, "library/Cargo.lock")).get("package", [])
     lockfile_package_info = split_lockfile_packages(
         hub_name = "source_stdlib",
         cargo_metadata = workspace_cargo_metadata,
