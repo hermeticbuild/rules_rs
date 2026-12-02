@@ -1,7 +1,7 @@
 load("@bazel_tools//tools/build_defs/repo:git_worker.bzl", "git_repo")
 load("@bazel_tools//tools/build_defs/repo:utils.bzl", "patch")
+load("@toml2json//toml:defs.bzl", "toml")
 load(":repository_utils.bzl", "cargo_build_file_values", "inherit_workspace_package_fields", "package_version", "spoke_repo_name")
-load(":toml2json.bzl", "run_toml2json")
 
 def _render_label_list(labels):
     return ",\n        ".join(['"%s"' % label for label in sorted(labels)])
@@ -9,7 +9,7 @@ def _render_label_list(labels):
 def _render_build_file(rctx, dest, additive_build_file_content, gen_binaries, workspace_cargo_toml):
     package_path = rctx.path(dest).dirname
     cargo_toml_path = package_path.get_child("Cargo.toml")
-    cargo_toml = run_toml2json(rctx, cargo_toml_path)
+    cargo_toml = toml.decode_file(rctx, cargo_toml_path)
     cargo_toml = inherit_workspace_package_fields(cargo_toml, workspace_cargo_toml)
     package = cargo_toml["package"]
 
@@ -89,7 +89,7 @@ def _git_cargo_workspace_repository_impl(rctx):
     patch(rctx)
     rctx.delete(rctx.path(".git"))
 
-    workspace_cargo_toml = run_toml2json(rctx, rctx.attr.workspace_cargo_toml)
+    workspace_cargo_toml = toml.decode_file(rctx, rctx.attr.workspace_cargo_toml)
     for dest, inline_content in rctx.attr.build_files.items():
         content = additive_build_file_contents.get(dest, "") + inline_content
         _render_build_file(rctx, dest, content, rctx.attr.gen_binaries.get(dest, []), workspace_cargo_toml)

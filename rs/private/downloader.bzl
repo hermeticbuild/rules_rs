@@ -1,7 +1,7 @@
 load("@bazel_tools//tools/build_defs/repo:git_worker.bzl", "git_repo")
+load("@toml2json//toml:defs.bzl", "toml")
 load(":cargo_credentials.bzl", "registry_auth_headers")
 load(":registry_utils.bzl", "sharded_path")
-load(":toml2json.bzl", "run_toml2json")
 
 def parse_git_url(url):
     # In a Cargo.lock source such as git+https://github.com/dovahcrow/tldextract-rs?rev=63d75b0#<sha>,
@@ -94,7 +94,7 @@ def _member_manifest(mctx, manifest, member, github_url, allow_fail = False):
 def read_member_manifest(mctx, member):
     if member.token:
         member.token.wait()
-    return run_toml2json(mctx, member.path)
+    return toml.decode_file(mctx, member.path)
 
 def _workspace_members_by_name(mctx, manifest, github_url, cargo_toml):
     members = {
@@ -140,7 +140,7 @@ def _compute_strip_prefix(annotation, cargo_toml_json, name):
 
 def _read_git_cargo_tomls(mctx, packages, manifest, github_url = None):
     _ensure_cargo_toml_exists(manifest, packages[0]["name"])
-    cargo_toml = run_toml2json(mctx, manifest)
+    cargo_toml = toml.decode_file(mctx, manifest)
     root_package_name = cargo_toml.get("package", {}).get("name")
     workspace_members = None
     for package in packages:

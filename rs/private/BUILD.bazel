@@ -214,7 +214,7 @@ bzl_library(
 
 bzl_library(
     name = "toml2json",
-    srcs = ["toml2json.bzl"],
+    srcs = ["@toml2json//toml:defs.bzl"],
     visibility = ["//rs:__subpackages__"],
     deps = ["@platforms//host:constraints_lib"],
 )

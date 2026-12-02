@@ -1,5 +1,5 @@
 load("@bazel_lib//lib:repo_utils.bzl", "repo_utils")
-load(":toml2json.bzl", "run_toml2json")
+load("@toml2json//toml:defs.bzl", "toml")
 
 def load_cargo_credentials(mctx, cargo_config):
     cargo_home = mctx.getenv("CARGO_HOME")
@@ -14,7 +14,7 @@ ERROR: Cannot determine home directory in order to load home `.cargo/credentials
 
         credentials_path = home_directory + "/.cargo/credentials.toml"
 
-    credentials = run_toml2json(mctx, credentials_path)["registries"]
+    credentials = toml.decode_file(mctx, credentials_path)["registries"]
     result = {}
     for name, data in cargo_config["registries"].items():
         index = data["index"]
@@ -34,5 +34,5 @@ def repository_registry_auth_headers(rctx):
     # TODO(zbarsky): Is there a better way than fetching this in every crate repository?
     if not rctx.attr.use_home_cargo_credentials:
         return {}
-    cargo_config = run_toml2json(rctx, rctx.attr.cargo_config)
+    cargo_config = toml.decode_file(rctx, rctx.attr.cargo_config)
     return registry_auth_headers(load_cargo_credentials(rctx, cargo_config), rctx.attr.source)
