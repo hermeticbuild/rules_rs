@@ -215,7 +215,6 @@ def _generate_hub_and_spokes(mctx, hub, platforms, cargo_path, suggested_annotat
     if result.return_code != 0:
         fail(result.stdout + "\n" + result.stderr)
     cargo_metadata = json.decode(result.stdout)
-    _watch_files(mctx, [member["manifest_path"] for member in cargo_metadata["packages"]])
 
     existing_facts = getattr(mctx, "facts", {}) or {}
 
@@ -229,6 +228,9 @@ def _generate_hub_and_spokes(mctx, hub, platforms, cargo_path, suggested_annotat
     packages = split_packages.packages
     workspace_members = split_packages.workspace_members
 
+    # Workspace members and path dependencies can change without a Cargo.lock edit.
+    _watch_files(mctx, [cfg.cargo_toml, cfg.cargo_lock] + split_packages.manifest_paths)
+
     mctx.report_progress("Computing dependencies and features")
 
     # All spokes need visibility to the crates they depend on, including Git checkouts.
@@ -240,10 +242,7 @@ def _generate_hub_and_spokes(mctx, hub, platforms, cargo_path, suggested_annotat
         version = package["version"]
         git_source = package.get("git_source")
         if package["source"].startswith("path+"):
-            # Local Cargo.toml can change without a Cargo.lock edit.
-            manifest_path = paths.join(package["local_path"], "Cargo.toml")
-            mctx.watch(manifest_path)
-            fact = cargo_toml_fact(toml.decode_file(mctx, manifest_path))
+            fact = cargo_toml_fact(toml.decode_file(mctx, package["manifest_path"]))
         else:
             key = package["fact_key"]
             encoded_fact = existing_facts.get(key)
@@ -719,9 +718,6 @@ def _crate_impl(mctx):
                     direct_dev_deps.append(cfg.name)
                 else:
                     direct_deps.append(cfg.name)
-
-            mctx.watch(cfg.cargo_lock)
-            mctx.watch(cfg.cargo_toml)
 
             effective_cargo_config = cfg.cargo_config or global_cargo_config
 
