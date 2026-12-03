@@ -303,6 +303,7 @@ def split_lockfile_packages(hub_name, cargo_metadata, workspace_cargo_toml, all_
     workspace_member_keys = _workspace_member_keys(cargo_metadata)
     dep_paths_by_name = _cargo_metadata_dep_paths_by_name(cargo_metadata["packages"], repo_root)
     patch_paths_by_name = _cargo_toml_patch_paths_by_name(workspace_cargo_toml, repo_root, workspace_package_dir)
+    manifest_paths = [member["manifest_path"] for member in cargo_metadata["packages"]]
     workspace_members = []
     packages = []
 
@@ -328,9 +329,12 @@ def split_lockfile_packages(hub_name, cargo_metadata, workspace_cargo_toml, all_
 
         pkg["source"] = "path+" + hub_name + "/" + rel_path
         pkg["local_path"] = local_path
+        pkg["manifest_path"] = paths.join(local_path, "Cargo.toml")
+        manifest_paths.append(pkg["manifest_path"])
         packages.append(pkg)
 
     return struct(
+        manifest_paths = manifest_paths,
         packages = packages,
         workspace_members = workspace_members,
     )

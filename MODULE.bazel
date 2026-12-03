@@ -36,7 +36,7 @@ rules_rust_bindgen = use_extension("//rs:rules_rust_bindgen.bzl", "rules_rust_bi
 use_repo(rules_rust_bindgen, "rules_rust_bindgen")
 
 bazel_dep(name = "bazel_lib", version = "3.0.0")
-bazel_dep(name = "bazel_features", version = "1.45.0")
+bazel_dep(name = "bazel_features", version = "1.57.0")
 bazel_dep(name = "bazel_skylib", version = "1.4.1")
 bazel_dep(name = "hermetic_launcher", version = "0.0.8")
 bazel_dep(name = "package_metadata", version = "0.0.7")

@@ -204,6 +204,11 @@ def _split_lockfile_packages_finds_local_package_paths_impl(ctx):
     )
 
     asserts.equals(env, [
+        "/repo/root/Cargo.toml",
+        "/repo/crates/path-dep/Cargo.toml",
+        "/repo/vendor/patched/Cargo.toml",
+    ], got.manifest_paths)
+    asserts.equals(env, [
         {
             "name": "root",
             "version": "0.1.0",
@@ -212,12 +217,14 @@ def _split_lockfile_packages_finds_local_package_paths_impl(ctx):
     asserts.equals(env, [
         {
             "local_path": "/repo/crates/path-dep",
+            "manifest_path": "/repo/crates/path-dep/Cargo.toml",
             "name": "path-dep",
             "source": "path+hub/crates/path-dep",
             "version": "1.0.0",
         },
         {
             "local_path": "/repo/vendor/patched",
+            "manifest_path": "/repo/vendor/patched/Cargo.toml",
             "name": "patched-crate",
             "source": "path+hub/vendor/patched",
             "version": "1.0.0",
