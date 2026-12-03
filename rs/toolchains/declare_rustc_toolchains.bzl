@@ -23,7 +23,7 @@ def _rustc_flags_to_select(rustc_flags_by_triple):
 
 def _component(component, triple, default):
     component = component.get(triple) if type(component) == "dict" else component
-    return component or rust_toolchain_component_label(default)
+    return component or (rust_toolchain_component_label(default) if default else None)
 
 def declare_rustc_toolchains(
         name,
@@ -167,6 +167,8 @@ def declare_rustc_toolchains(
             visibility = ["//visibility:public"],
         )
 
+        # @llvm has no prebuilt host tools for FreeBSD.
+        has_llvm_tools = exec_triple.system != "freebsd"
         rust_toolchain_kwargs = dict(
             rust_doc = _component(rust_doc, triple, rustc_repo_label + "rustdoc"),
             rustc = _component(rustc, triple, rustc_repo_label + "rustc"),
@@ -178,9 +180,9 @@ def declare_rustc_toolchains(
             dlltool = select({
                 "@llvm//constraints/windows/abi:gnu": "@llvm//tools:llvm-dlltool",
                 "//conditions:default": None,
-            }),
-            llvm_cov = "@llvm//tools:llvm-cov",
-            llvm_profdata = "@llvm//tools:llvm-profdata",
+            }) if has_llvm_tools else None,
+            llvm_cov = "@llvm//tools:llvm-cov" if has_llvm_tools else None,
+            llvm_profdata = "@llvm//tools:llvm-profdata" if has_llvm_tools else None,
             linker = select({
                 # Bare-metal targets link with the bundled rust-lld, as the Rust target specs do.
                 # The BPF toolchains below set their own linker.
@@ -293,21 +295,19 @@ def declare_rustc_toolchains(
                 })
             )
 
-        bpf_linker_label = _component(bpf_linker, triple, "@%s//:%s" % (bpf_linker_repository_name(triple), bpf_linker_binary_name(triple)))
-        rust_toolchain(
-            name = rust_toolchain_name + "_bpf",
-            process_wrapper = "@rules_rust//util/process_wrapper",
-            rust_std = toolchain_rust_std,
-            **(rust_toolchain_kwargs | {
-                # Both branches of the former select held this same label, and
-                # a select with no default cannot be analyzed for any other
-                # CPU -- which breaks `bazel cquery` over the generated
-                # package.  BPF targets are already gated by the toolchain's
-                # target_settings.
-                "linker": bpf_linker_label,
-                "linker_preference": "rust",
-            })
-        )
+        bpf_repo = bpf_linker_repository_name(triple)
+        default_bpf_linker = "@%s//:%s" % (bpf_repo, bpf_linker_binary_name(triple)) if bpf_repo else None
+        bpf_linker_label = _component(bpf_linker, triple, default_bpf_linker)
+        if bpf_linker_label:
+            rust_toolchain(
+                name = rust_toolchain_name + "_bpf",
+                process_wrapper = "@rules_rust//util/process_wrapper",
+                rust_std = toolchain_rust_std,
+                **(rust_toolchain_kwargs | {
+                    "linker": bpf_linker_label,
+                    "linker_preference": "rust",
+                })
+            )
 
         for target_kind, bootstrapping in [
             ("non_bpf", False),
@@ -316,6 +316,8 @@ def declare_rustc_toolchains(
             ("uefi", False),
             ("uefi", True),
         ]:
+            if target_kind == "bpf" and not bpf_linker_label:
+                continue
             bootstrap_suffix = "_bootstrap" if bootstrapping else ""
             bootstrap_setting = "@rules_rust//rust/private:" + ("bootstrapping" if bootstrapping else "bootstrapped")
             toolchain_suffix = "_bpf" if target_kind == "bpf" else ("_uefi" if target_kind == "uefi" else "") + bootstrap_suffix

@@ -70,6 +70,7 @@ SUPPORTED_EXEC_TRIPLES = [
     "aarch64-pc-windows-msvc",
     "x86_64-apple-darwin",
     "aarch64-apple-darwin",
+    "x86_64-unknown-freebsd",
 ]
 
 # See https://doc.rust-lang.org/beta/rustc/platform-support.html

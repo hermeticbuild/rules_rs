@@ -23,6 +23,32 @@ _resolved_toolchain = rule(
     toolchains = [_RUST_TOOLCHAIN, _CARGO_TOOLCHAIN],
 )
 
+# Resolving Cargo alone does not require a FreeBSD C++ compiler for process_wrapper.
+def _resolved_cargo_impl(ctx):
+    return [ctx.toolchains[_CARGO_TOOLCHAIN]]
+
+_resolved_cargo = rule(
+    implementation = _resolved_cargo_impl,
+    toolchains = [_CARGO_TOOLCHAIN],
+)
+
+def _freebsd_cargo_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    cargo = analysistest.target_under_test(env)[platform_common.ToolchainInfo].cargo
+    asserts.true(env, "cargo_freebsd_x86_64_" in cargo.owner.repo_name, str(cargo.owner))
+    asserts.equals(env, "bin/cargo", cargo.owner.name)
+    return analysistest.end(env)
+
+_FREEBSD = str(Label("//rs/platforms:x86_64-unknown-freebsd"))
+
+_freebsd_cargo_test = analysistest.make(
+    _freebsd_cargo_test_impl,
+    config_settings = {
+        _PLATFORM: _FREEBSD,
+        "//command_line_option:extra_execution_platforms": [_FREEBSD],
+    },
+)
+
 def _selection_test_impl(ctx):
     env = analysistest.begin(ctx)
     resolved = analysistest.target_under_test(env)[_ResolvedToolchains]
@@ -151,7 +177,10 @@ def declare_rustc_toolchains_test_suite(name):
     )
     _resolved_toolchain(name = "resolved_toolchain", tags = ["manual"])
 
-    tests = []
+    _resolved_cargo(name = "resolved_cargo", tags = ["manual"])
+    _freebsd_cargo_test(name = "freebsd_cargo_test", target_under_test = ":resolved_cargo")
+
+    tests = [":freebsd_cargo_test"]
     for test_name, test_rule, kwargs in [
         ("musl", _musl_test, {}),
         ("aarch64_musl", _aarch64_musl_test, {}),
