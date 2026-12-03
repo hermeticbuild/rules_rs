@@ -24,7 +24,7 @@ jobs:
         id: downloads
         run: sed -i '/^common --remote_cache=/d; /^common --experimental_remote_downloader=/d; /^common --bes_backend=/d' .bazelrc test/.bazelrc
       - name: Check test repository fixtures
-        uses: &sty tamird/sty@14d05b98238e2c0bf7773c81bbeb209861a7145b
+        uses: &sty tamird/sty@bb64d86f857c970d18b73b8255a40106fbf813ce
         with:
           working-directory: test
           artifact-name: sty-test
