@@ -50,6 +50,8 @@ crate.from_cargo(
     name = "crates",
     cargo_lock = "//:Cargo.lock",
     cargo_toml = "//:Cargo.toml",
+    incompatible_no_root_alias_targets = True,
+    incompatible_no_root_crate_data = True,
     platform_triples = [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
@@ -145,9 +147,11 @@ If the first archive download fails before a checksum is recorded, the remote is
 ```bzl
 crate.from_cargo(
     name = "crates",
+    allow_git_cli = False,
     cargo_lock = "//:Cargo.lock",
     cargo_toml = "//:Cargo.toml",
-    allow_git_cli = False,
+    incompatible_no_root_alias_targets = True,
+    incompatible_no_root_crate_data = True,
 )
 ```
 
@@ -248,6 +252,8 @@ crate.from_cargo(
     cargo_lock = "//:Cargo.lock",
     cargo_toml = "//:Cargo.toml",
     generate_lint_config = True,
+    incompatible_no_root_alias_targets = True,
+    incompatible_no_root_crate_data = True,
     platform_triples = [...],
 )
 ```
@@ -466,6 +472,8 @@ crate.from_cargo(
     name = "crates",
     cargo_lock = "//:Cargo.lock",
     cargo_toml = "//:Cargo.toml",
+    incompatible_no_root_alias_targets = True,
+    incompatible_no_root_crate_data = True,
     platform_triples = [
         "x86_64-unknown-linux-gnu",
     ],
