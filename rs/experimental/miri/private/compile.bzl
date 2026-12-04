@@ -99,6 +99,12 @@ def _miri_direct_dep_infos(owner_crate, deps, aliases, direct_crate_aliases, use
 def _miri_dep_variants(deps, use_host_outputs = False, proc_macro_only = False):
     variants = []
     for dep in deps:
+        # proc_macro_deps is an exec-configured copy of deps (the rules_rust fork's rust_library
+        # passes both), so it also holds the crate's build script. Only its proc-macros belong
+        # here; a second BuildInfo makes rustc_compile fail with "Several deps are providing
+        # build information".
+        if proc_macro_only and MiriCrateInfo not in dep and CrateInfo not in dep:
+            continue
         crate_info = None
         dep_info = None
         if MiriCrateInfo in dep:
@@ -180,7 +186,8 @@ def _emit_miri_rustc_action(
         env,
         mnemonic,
         progress_message,
-        cfg_miri = False):
+        cfg_miri = False,
+        extra_inputs = []):
     metadata = _sanitize_for_rustc_metadata(str(ctx.label))
 
     args = ctx.actions.args()
@@ -209,7 +216,7 @@ def _emit_miri_rustc_action(
 
     transitive_inputs = [dep.transitive_inputs for dep in direct_deps]
     transitive_outputs = [dep.transitive_outputs for dep in direct_deps]
-    direct_inputs = [crate.root, sysroot] + rustc_env_files + rustc_flag_files
+    direct_inputs = [crate.root, sysroot] + rustc_env_files + rustc_flag_files + extra_inputs
     compile_inputs = depset(
         direct = direct_inputs,
         transitive = [
@@ -258,7 +265,8 @@ def _miri_compile_action(
         env,
         mnemonic,
         progress_message,
-        cfg_miri = False):
+        cfg_miri = False,
+        extra_inputs = []):
     action = _emit_miri_rustc_action(
         ctx = ctx,
         crate = crate,
@@ -273,12 +281,16 @@ def _miri_compile_action(
         mnemonic = mnemonic,
         progress_message = progress_message,
         cfg_miri = cfg_miri,
+        extra_inputs = extra_inputs,
     )
     return _compiled_crate(output, action.transitive_inputs, action.transitive_outputs)
 
 def _miri_rustc_compile_toolchain(toolchain, rust_toolchain, sysroot, target_triple):
     parsed_target = _parse_triple(target_triple)
-    compile_files = depset([sysroot], transitive = [toolchain.all_files])
+
+    # The rust_toolchain's flags carry over (structs.to_dict below) and are expanded against
+    # its own sysroot, e.g. a -B into its gcc-ld for a proc-macro link, so stage that too.
+    compile_files = depset([sysroot], transitive = [toolchain.all_files, rust_toolchain.sysroot_files])
     fields = structs.to_dict(rust_toolchain)
     fields.update({
         "all_files": compile_files,
@@ -393,6 +405,19 @@ def _miri_compile_aspect_impl(target, ctx):
             target = host,
         )]
 
+    # The crate's own build script: its OUT_DIR, as rustc_compile sets it for the host compile.
+    # Its flags and rustc env already come in through _rustc_files.
+    target_env = crate.rustc_env | {
+        "MIRI_BE_RUSTC": "target",
+        "MIRI_SYSROOT": toolchain.miri_sysroot.path,
+        "REPOSITORY_NAME": ctx.label.workspace_name,
+    }
+    out_dirs = []
+    for dep in deps:
+        if BuildInfo in dep and dep[BuildInfo].out_dir:
+            target_env["OUT_DIR"] = "${pwd}/" + dep[BuildInfo].out_dir.path
+            out_dirs.append(dep[BuildInfo].out_dir)
+
     # Miri uses MIRI_BE_RUSTC=target to compile dependency rlibs with
     # MIR-preserving defaults, then runs normally for the root crate.
     target = _miri_compile_action(
@@ -405,11 +430,8 @@ def _miri_compile_aspect_impl(target, ctx):
         target_triple = toolchain.target_triple,
         sysroot = toolchain.miri_sysroot,
         cfg_miri = True,
-        env = crate.rustc_env | {
-            "MIRI_BE_RUSTC": "target",
-            "MIRI_SYSROOT": toolchain.miri_sysroot.path,
-            "REPOSITORY_NAME": ctx.label.workspace_name,
-        },
+        env = target_env,
+        extra_inputs = out_dirs,
         mnemonic = "MiriRustc",
         progress_message = "Compiling Rust dependency for Miri %{label}",
     )
