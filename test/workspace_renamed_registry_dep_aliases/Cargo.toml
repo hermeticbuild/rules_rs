@@ -1,0 +1,11 @@
+[package]
+name = "test"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+
+[dependencies]
+itoa = "0.4"
+# Sorts after itoa 0.4, so it must not take over the `itoa` hub alias.
+itoa_1 = { package = "itoa", version = "1" }
