@@ -346,6 +346,8 @@ crate.annotation(
             rustc_flags = annotation.rustc_flags,
             rustc_flags_select = annotation.rustc_flags_select,
             data = annotation.data,
+            extra_compile_data = annotation.compile_data,
+            disable_pipelining = annotation.disable_pipelining,
             deps = annotation.deps,
             crate_tags = annotation.tags,
             deps_select = deps_select,
@@ -1025,9 +1027,9 @@ _annotation = tag_class(
         "build_script_tags": attr.string_list(
             doc = "A list of tags to add to a crate's `cargo_build_script` target.",
         ),
-        # "compile_data": attr.label_list(
-        # doc = "A list of labels to add to a crate's `rust_library::compile_data` attribute.",
-        # ),
+        "compile_data": attr.label_list(
+            doc = "A list of labels to add to a crate's `rust_library::compile_data` attribute.",
+        ),
         # "compile_data_glob": attr.string_list(
         # doc = "A list of glob patterns to add to a crate's `rust_library::compile_data` attribute.",
         # ),
@@ -1046,9 +1048,9 @@ _annotation = tag_class(
         "tags": attr.string_list(
             doc = "A list of tags to add to a crate's generated targets.",
         ),
-        # "disable_pipelining": attr.bool(
-        #     doc = "If True, disables pipelining for library targets for this crate.",
-        # ),
+        "disable_pipelining": attr.bool(
+            doc = "If True, disables pipelining for library targets for this crate.",
+        ),
         "extra_aliased_targets": attr.string_dict(
             doc = "A dictionary mapping alias names in the hub repository to target names in the generated crate package.",
         ),
