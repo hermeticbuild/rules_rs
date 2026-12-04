@@ -12,6 +12,7 @@ load(
     "rust_redist_manifest_url",
     "rust_redist_url_templates",
     "rustc_lib_build_file",
+    "rustc_src_archive",
 )
 
 def _rust_tool_archive_names_test_impl(ctx):
@@ -24,6 +25,20 @@ def _rust_tool_archive_names_test_impl(ctx):
     asserts.equals(env, "rustc-1.92.0-x86_64-unknown-linux-gnu", produce_tool_suburl("rustc", linux_triple, "1.92.0", "2026-04-20"))
     asserts.equals(env, "2026-04-20/rustc-nightly-x86_64-unknown-linux-gnu", produce_tool_suburl("rustc", linux_triple, "nightly", "2026-04-20"))
     asserts.equals(env, "2026-04-20/rust-src-beta", produce_tool_suburl("rust-src", None, "beta", "2026-04-20"))
+
+    for version, date, basename, vendor_root in [
+        ("1.96.1", None, "rustc-1.96.1-src", "vendor"),
+        ("1.97.0", None, "rust-src-1.97.0", "library/vendor"),
+        ("nightly", "2026-05-18", "rustc-nightly-src", "vendor"),
+        ("nightly", "2026-05-19", "rust-src-nightly", "library/vendor"),
+        ("beta", "2026-05-22", "rustc-beta-src", "vendor"),
+        ("beta", "2026-05-26", "rust-src-beta", "library/vendor"),
+    ]:
+        archive = rustc_src_archive(version, date)
+        asserts.equals(env, date + "/" + basename if date else basename, archive.suburl)
+        prefix = basename + "/rust-src/lib/rustlib/src/rust" if vendor_root == "library/vendor" else basename
+        asserts.equals(env, prefix, archive.strip_prefix)
+        asserts.equals(env, vendor_root, archive.vendor_root)
 
     return unittest.end(env)
 
