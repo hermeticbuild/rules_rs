@@ -260,6 +260,15 @@ crate.annotation_select(
     repositories = ["build_script_env_select"],
     triples = ["x86_64-unknown-linux-musl"],
 )
+crate.annotation_select(
+    build_script_env = {"RULES_RS_CONFIG_SETTING": "1"},
+    crate = "bitflags",
+    repositories = ["build_script_env_select"],
+    rustc_flags = ["--cfg=rules_rs_config_setting"],
+    # A config_setting label rather than a platform triple.
+    triples = ["//:annotation_select_flag_enabled"],
+    deps = ["//:annotation_select_config_setting_dep"],
+)
 crate.annotation(
     crate = "proc-macro2",
     link_deps = [":annotation_select_native_dep"],
