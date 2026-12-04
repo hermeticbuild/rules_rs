@@ -480,17 +480,17 @@ def _optional_dependency_features_impl(ctx):
             "required": "1",
         },
         "target": {"cfg(windows)": {"dependencies": {"conditional": {"optional": True, "version": "1"}}}},
-        "features": {"activate": ["dep:hidden"], "explicit": ["plain"]},
+        "features": {"activate": ["dep:hidden", "dep:explicit"], "explicit": ["plain"]},
     }
     features = cargo_toml_fact(manifest)["features"]
     asserts.equals(env, {
-        "activate": ["dep:hidden"],
+        "activate": ["dep:hidden", "dep:explicit"],
         "explicit": ["plain"],
         "plain": ["dep:plain"],
         "renamed": ["dep:renamed"],
         "conditional": ["dep:conditional"],
     }, features)
-    asserts.equals(env, {"activate": ["dep:hidden"], "explicit": ["plain"]}, manifest["features"])
+    asserts.equals(env, {"activate": ["dep:hidden", "dep:explicit"], "explicit": ["plain"]}, manifest["features"])
     return unittest.end(env)
 
 optional_dependency_features_test = unittest.make(_optional_dependency_features_impl)
