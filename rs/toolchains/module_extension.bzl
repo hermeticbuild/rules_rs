@@ -17,6 +17,7 @@ load(
     "rust_archive_extension",
     "rust_redist_manifest_url",
     "rust_redist_url_templates",
+    "rustc_src_archive",
 )
 load("//rs/private:rust_src_repository.bzl", "rust_src_repository")
 load("//rs/private:rustc_repository.bzl", "rustc_repository")
@@ -43,10 +44,6 @@ def _checksum_path(archive_path):
 
 def _archive_path(suburl, urls):
     return suburl + rust_archive_extension(urls)
-
-def _rustc_src_tool_suburl(version, iso_date = None):
-    path = "rustc-{}-src".format(version)
-    return iso_date + "/" + path if (iso_date and version in ("beta", "nightly")) else path
 
 def _urls_for_version(version, iso_date, rust_redist_archives):
     if not iso_date and version in rust_redist_archives:
@@ -333,7 +330,7 @@ def _toolchains_impl(mctx):
         ]
 
         _request_archive_sha(
-            _rustc_src_tool_suburl(base_version, iso_date),
+            rustc_src_archive(base_version, iso_date).suburl,
             base_version,
             iso_date,
         )
@@ -497,7 +494,7 @@ def _toolchains_impl(mctx):
             name = "rustc_src_{}".format(version_key),
             version = base_version,
             iso_date = iso_date,
-            sha256 = new_facts[_archive_path(_rustc_src_tool_suburl(base_version, iso_date), urls)],
+            sha256 = new_facts[_archive_path(rustc_src_archive(base_version, iso_date).suburl, urls)],
             cargo = "@{}//:bin/cargo{}".format(host_repo.cargo, host_exe_suffix),
             rustc = "@{}//:bin/rustc{}".format(host_repo.rustc, host_exe_suffix),
             urls = urls,
