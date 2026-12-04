@@ -7,7 +7,7 @@ It provides a redistribution of the core compilation rules from `rules_rust`, au
 
 - Fast incremental dependency resolution via Bazel downloader integration and lockfile facts. It uses your Cargo lockfile directly, with no Cargo workspace splicing and no Bazel-specific Cargo lockfile.
 - Hermetic Rust toolchains covering a wide target matrix, including Linux GNU/musl and Windows MSVC/GNU/GNULVM ABI variants.
-- Cross builds from any supported host to any supported target through the `@llvm` toolchain, including remote execution use cases.
+- Cross builds from Linux, macOS, and Windows through the `@llvm` toolchain, including remote execution.
 - A patched `rules_rust` repository with compatibility fixes for Windows linking, rust-analyzer integration, and related workflows.
 
 # Installation And Configuration
@@ -195,6 +195,8 @@ platform(
 
 macOS does not need an additional ABI constraint for the default host case.
 
+On x86-64 FreeBSD, register a C++ toolchain for native builds.
+
 ### `BUILD.bazel`
 
 Prefer the `rules_rs` wrappers for Rust targets:
@@ -364,6 +366,7 @@ Configure Cargo for dependency resolution in the root `MODULE.bazel`:
 ```bzl
 toolchains = use_extension("@rules_rs//rs/toolchains:module_extension.bzl", "toolchains")
 toolchains.host_cargo(
+    freebsd_amd64 = "//toolchain/freebsd_amd64:bin/cargo",
     linux_amd64 = "//toolchain/linux_amd64:bin/cargo",
     linux_arm64 = "//toolchain/linux_arm64:bin/cargo",
     macos_amd64 = "//toolchain/macos_amd64:bin/cargo",
