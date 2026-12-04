@@ -1,31 +1,34 @@
 """Git metadata scratch paths (issue #276)."""
 
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load(":downloader.bzl", "git_source_path")
+load(":downloader.bzl", "new_downloader_state", "start_github_download")
 
-def _git_source_paths_impl(ctx):
+def _git_manifest_downloads_impl(ctx):
     env = unittest.begin(ctx)
-    sources = [
-        "git+file:///workspace/" + "long-directory-" * 40 + "/Cargo.toml",
-        "git+https://example.com/" + "common-prefix/" * 40 + "first?rev=abc",
-        "git+https://example.com/" + "common-prefix/" * 40 + "second?rev=abc",
-        "https://example.com/a_b/Cargo.toml",
-        "https://example.com/a/b/Cargo.toml",
-        "https://example.com/a%2Fb/Cargo.toml",
-        "a" * 60,
-        "a" * 120,
-    ]
-    paths = [git_source_path(source) for source in sources]
-    asserts.equals(env, len(paths), len(set(paths)))
-    for path in paths:
-        asserts.true(env, path.endswith("/Cargo.toml"))
-        for component in path.split("/"):
-            asserts.true(env, len(component) <= 65, component)
-        for other in paths:
-            asserts.false(env, other.startswith(path + "/"), "File used as parent directory: " + path)
+    state = new_downloader_state()
+    files = {}
+    outputs = []
+
+    def download(url, output, allow_fail, block):
+        outputs.append(output)
+
+        # Model a case-insensitive filesystem and distinct manifest contents.
+        files[output.lower()] = url.rsplit("/", 2)[-2]
+
+    mctx = struct(download = download)
+    for member in ["Parser", "parser", "Parser"]:
+        manifest = "long-directory/" * 40 + member + "/Cargo.toml"
+        start_github_download(mctx, state, {
+            "git_source": ("https://github.com/org/repo", "rev"),
+            "annotation": struct(workspace_cargo_toml = manifest),
+        })
+
+    asserts.equals(env, ["Parser", "parser"], [files[path.lower()] for path in outputs])
+    for path in outputs:
+        asserts.true(env, len(path) < 64, path)
     return unittest.end(env)
 
-git_source_paths_test = unittest.make(_git_source_paths_impl)
+git_manifest_downloads_test = unittest.make(_git_manifest_downloads_impl)
 
 def downloader_tests():
-    unittest.suite("downloader_tests", git_source_paths_test)
+    unittest.suite("downloader_tests", git_manifest_downloads_test)
