@@ -193,6 +193,84 @@ TESTS = [
     ]
 ]
 
+# One hub for each subset of the features, and one with a fixed selection.
+[
+    crate.from_cargo(
+        name = name,
+        cargo_lock = "//feature_matrix:Cargo.lock",
+        cargo_toml = "//feature_matrix:Cargo.toml",
+        feature_powerset = feature_powerset,
+        generate_lint_config = True,
+        incompatible_no_root_alias_targets = True,
+        incompatible_no_root_crate_data = True,
+        platform_triples = [
+            "aarch64-unknown-linux-gnu",
+            "aarch64-apple-darwin",
+            "aarch64-pc-windows-gnullvm",
+            "x86_64-unknown-linux-gnu",
+            "x86_64-apple-darwin",
+            "x86_64-pc-windows-gnullvm",
+        ],
+        root_features = root_features,
+        workspace_member_labels = {"matrix-helper": "//feature_matrix:helper_{variant}"},
+    )
+    for name, feature_powerset, root_features in [
+        (
+            "feature_matrix",
+            {"matrix-app": [
+                "optional",
+                "default",
+            ]},
+            {},
+        ),
+        (
+            "feature_matrix_roots",
+            {},
+            {"matrix-app": ["optional"]},
+        ),
+    ]
+]
+
+crate.annotation(
+    crate = "windows_x86_64_gnullvm",
+    repositories = ["feature_matrix"],
+    visibility = ["//feature_matrix:__pkg__"],
+)
+use_repo(crate, "feature_matrix", "feature_matrix_roots")
+
+crate.from_cargo(
+    name = "execution_platform_features",
+    cargo_lock = "//execution_platform_features:Cargo.lock",
+    cargo_toml = "//execution_platform_features:Cargo.toml",
+    incompatible_no_root_alias_targets = True,
+    incompatible_no_root_crate_data = True,
+    platform_triples = [
+        "aarch64-unknown-linux-gnu",
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-gnullvm",
+        "x86_64-unknown-linux-gnu",
+        "x86_64-apple-darwin",
+        "x86_64-pc-windows-gnullvm",
+    ],
+    root_features = {"app": ["default"]},
+    workspace_member_labels = {
+        "codegen": "//execution_platform_features:codegen",
+        "derive": "//execution_platform_features:derive",
+        "engine": "//execution_platform_features:engine",
+        "linkage": "//execution_platform_features:linkage",
+    },
+)
+crate.annotation_select(
+    crate = "derive",
+    crate_features = ["native-windows"],
+    repositories = ["execution_platform_features"],
+    triples = [
+        "aarch64-pc-windows-gnullvm",
+        "x86_64-pc-windows-gnullvm",
+    ],
+)
+use_repo(crate, "execution_platform_features")
+
 source_repository = use_repo_rule("//external_path_dependency:source_repository.bzl", "source_repository")
 
 source_repository(name = "external_workspace")

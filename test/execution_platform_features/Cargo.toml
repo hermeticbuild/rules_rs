@@ -1,0 +1,3 @@
+[workspace]
+members = ["app", "codegen", "derive", "engine", "linkage"]
+resolver = "2"

@@ -28,6 +28,29 @@ def _enable(state, name, mask, dirty):
         # Preserve each platform's feature order for cfg(not(feature = "...")).
         state.implications.append((implications, added))
 
+def _activate(state, mask, dirty):
+    """Adds a crate to the graph on the platforms in mask."""
+    added = mask & ~state.active[0]
+    if not added:
+        return
+    state.active[0] |= added
+    dirty.add(state.resolution.package_index)
+    for names, seed_mask in state.resolution.feature_seeds:
+        for name in names:
+            _enable(state, name, seed_mask & added, dirty)
+
+def _request(state, dep, dependency, features, mask, dirty):
+    """Requests a dependency and its features on the platforms in mask, for the crate in state."""
+
+    # A crate that a native build does not use must not change one that it uses.
+    mask &= ~state.foreign | dependency.foreign
+    if mask and dep.get("kind") != "build":
+        # Only other platforms use this crate here, as a build tool or for its build script.
+        mask |= dependency.foreign
+    _activate(dependency, mask, dirty)
+    for feature in features:
+        _enable(dependency, feature, mask, dirty)
+
 def _resolve_features(state, states, dirty, platforms, debug):
     features = state.features
     for implications, mask in state.implications[:]:
@@ -48,11 +71,14 @@ def _resolve_features(state, states, dirty, platforms, debug):
                     matches = _cfg_platforms(feature_cfg, matches, features, platforms)
                 if not matches:
                     continue
-                unmatched ^= matches
+                if dep.get("kind") != "dev":
+                    unmatched ^= matches
                 optional = dep.get("optional")
                 if optional and weak:
                     matches &= features.get(dep_name, 0) | features.get("dep:" + dep_name, 0)
-                _enable(states[dep["package_index"]], feature, matches, dirty)
+                    if not matches:
+                        continue
+                _request(state, dep, states[dep["package_index"]], [feature], matches, dirty)
                 if optional and not weak:
                     _enable(state, dep_name, matches, dirty)
                 if not unmatched:
@@ -63,7 +89,7 @@ def _resolve_features(state, states, dirty, platforms, debug):
 def _resolve_dependencies(state, pending, states, dirty, platforms):
     remaining = []
     for dep, mask in pending:
-        active = mask
+        active = mask & state.active[0]
         name = dep["name"]
         if dep.get("optional"):
             active &= state.features.get(name, 0) | state.features.get("dep:" + name, 0)
@@ -80,8 +106,7 @@ def _resolve_dependencies(state, pending, states, dirty, platforms):
         output[target] = output.get(target, 0) | active
         if "package" in dep:
             state.resolution.aliases[target] = name.replace("-", "_")
-        for feature in dep.get("features", []):
-            _enable(states[dep["package_index"]], feature, active, dirty)
+        _request(state, dep, states[dep["package_index"]], dep.get("features", []), active, dirty)
     return remaining
 
 def _sorted_by_triple(masks, bits):
@@ -98,13 +123,12 @@ def _sorted_by_triple(masks, bits):
 # Starlark has no unbounded loops. Each round but the last enables something, so resolution ends.
 _MAX_ROUNDS = 1 << 30
 
-def resolve(mctx, packages, platforms, debug):
+def _resolve(mctx, packages, platforms, debug, roots, native):
     # Each feature maps to the platforms that enable it. Propagate those
     # platforms together, then expand them into the per-triple repository attributes.
-    platform_bits = platforms.bits
     states = []
     pending = []
-    dirty = set(range(len(packages)))
+    dirty = set()
     for package in packages:
         resolution = package["feature_resolutions"]
 
@@ -119,6 +143,10 @@ def resolve(mctx, packages, platforms, debug):
         state = struct(
             package = package,
             resolution = resolution,
+            # The platforms where the crate is in the graph.
+            active = [0],
+            # The platforms where a native build does not use the crate.
+            foreign = platforms.all_mask & ~native[len(states)],
             features = {},
             implications = [],
             deps = {},
@@ -126,9 +154,9 @@ def resolve(mctx, packages, platforms, debug):
             deps_by_name = deps_by_name,
         )
         states.append(state)
-        for names, mask in resolution.feature_seeds:
-            for name in names:
-                _enable(state, name, mask, dirty)
+
+    for index in range(len(states)) if roots == None else roots:
+        _activate(states[index], platforms.all_mask, dirty)
 
     for i in range(_MAX_ROUNDS):
         if mctx:
@@ -143,11 +171,30 @@ def resolve(mctx, packages, platforms, debug):
             break
         dirty = sorted(changed)
 
-    for state in states:
-        resolution = state.resolution
-        resolution.features_enabled.update(_sorted_by_triple(state.features, platform_bits))
-        resolution.deps.update(_sorted_by_triple(state.deps, platform_bits))
-        resolution.build_deps.update(_sorted_by_triple(state.build_deps, platform_bits))
-
     if debug:
         print("Got count", _count(states), "in", i + 1, "rounds")
+    return states
+
+def resolve(mctx, packages, platforms, debug, roots = None):
+    """Resolves the dependencies and features of each package in place.
+
+    Each platform is resolved like a native Cargo build on it, whatever the other platforms are.
+
+    Args:
+      mctx: The module or repository context for progress reports, or None.
+      packages: The packages, each with its `feature_resolutions`.
+      platforms: The result of cargo_platforms().
+      debug: Whether to print details.
+      roots: The indexes of the packages to start from. By default every package is in the graph.
+    """
+    states = _resolve(mctx, packages, platforms, debug, roots, [platforms.all_mask] * len(packages))
+    if roots != None:
+        # A cross build also needs build tools for crates that only the target uses. Add them where
+        # a native build does not use them, with the features that the target requests.
+        states = _resolve(mctx, packages, platforms, debug, roots, [state.active[0] for state in states])
+
+    for state in states:
+        resolution = state.resolution
+        resolution.features_enabled.update(_sorted_by_triple(state.features, platforms.bits))
+        resolution.deps.update(_sorted_by_triple(state.deps, platforms.bits))
+        resolution.build_deps.update(_sorted_by_triple(state.build_deps, platforms.bits))

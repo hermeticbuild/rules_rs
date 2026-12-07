@@ -458,6 +458,7 @@ def _workspace_members_use_different_versions_for_same_name_impl(ctx):
         members.append({
             "name": member,
             "version": "0.1.0",
+            "manifest_path": "/ws/%s/Cargo.toml" % member,
             "dependencies": [
                 {"name": "itoa", "req": plain},
                 {"name": "itoa", "req": renamed, "rename": "shared"},
@@ -721,6 +722,337 @@ def _dependency_names_impl(ctx):
 
 dependency_names_test = unittest.make(_dependency_names_impl)
 
+def _member(name, dependencies, features = {}, version = "1.0.0", kind = "lib"):
+    return {
+        "name": name,
+        "version": version,
+        "targets": [{"kind": [kind], "name": name}],
+        "manifest_path": "/ws/%s/Cargo.toml" % name,
+        "dependencies": [
+            {"kind": None, "source": None if "path" in dep else "registry+https://github.com/rust-lang/crates.io-index"} | dep
+            for dep in dependencies
+        ],
+        "features": features,
+    }
+
+def _root_features_dep_data(members, locked, packages, facts, triples, root_features, workspace_member_labels = {}):
+    resolved = resolve_package_facts(packages, facts)
+    cargo_metadata = {"packages": members}
+    platforms = cargo_platforms(triples)
+    resolve_cargo_workspace_members(
+        None,
+        cargo_metadata = cargo_metadata,
+        packages = packages,
+        workspace_members = [
+            {"name": member["name"], "version": member["version"], "dependencies": locked.get(member["name"], [])}
+            for member in members
+        ],
+        package_resolution = resolved,
+        annotations = {},
+        platforms = platforms,
+        materialize_workspace_members = False,
+        dep_label_prefix = "@hub//",
+        root_features = root_features,
+        workspace_member_labels = workspace_member_labels,
+    )
+    return resolved.feature_resolutions_by_fq_crate, workspace_dep_data(
+        cargo_metadata = cargo_metadata,
+        feature_resolutions_by_fq_crate = resolved.feature_resolutions_by_fq_crate,
+        platforms = platforms,
+        repo_root = "/ws",
+        workspace_package = "",
+        use_legacy_rules_rust_platforms = False,
+    )
+
+def _root_features_impl(ctx):
+    env = unittest.begin(ctx)
+    linux = "x86_64-unknown-linux-gnu"
+    windows = "x86_64-pc-windows-msvc"
+
+    # codec 1 is a workspace member, and codec 2 is a registry crate with the same name.
+    by_crate, dep_data = _root_features_dep_data(
+        members = [
+            _member(
+                "app",
+                [
+                    {"name": "codec", "req": "^1", "path": "/ws/codec", "features": ["used"], "uses_default_features": False},
+                    {"name": "codec", "rename": "codec2", "req": "^2", "optional": True, "uses_default_features": False},
+                    {"name": "backend", "req": "1", "kind": "dev"},
+                    {"name": "windows-only", "req": "1", "target": "cfg(windows)"},
+                    {"name": "app", "req": "*", "path": "/ws/app", "kind": "dev", "features": ["testing"], "uses_default_features": False},
+                ],
+                features = {"default": ["extra"], "extra": [], "codec2": ["dep:codec2"], "fast": ["codec2/fast"], "testing": []},
+            ),
+            _member(
+                "codec",
+                [{"name": "unused", "req": "1", "kind": "dev", "features": ["leaked"]}],
+                features = {"used": [], "other": []},
+            ),
+            _member(
+                "other",
+                [
+                    {"name": "codec", "req": "^1", "path": "/ws/codec", "features": ["other"]},
+                    {"name": "unused", "req": "1", "features": ["leaked"]},
+                ],
+                features = {"default": []},
+            ),
+        ],
+        locked = {
+            "app": ["app", "backend", "codec 1.0.0", "codec 2.0.0", "windows-only"],
+            "codec": ["unused"],
+            "other": ["codec 1.0.0", "unused"],
+        },
+        packages = [
+            {"name": "codec", "version": "2.0.0"},
+            {"name": "backend", "version": "1.0.0"},
+            {"name": "windows-only", "version": "1.0.0", "dependencies": ["build-helper"]},
+            {"name": "build-helper", "version": "1.0.0"},
+            {"name": "unused", "version": "1.0.0"},
+        ],
+        facts = {
+            "codec-2.0.0": {"features": {"fast": []}},
+            "backend-1.0.0": {},
+            "windows-only-1.0.0": {"dependencies": [{"name": "build-helper", "kind": "build", "req": "1"}]},
+            "build-helper-1.0.0": {},
+            "unused-1.0.0": {"features": {"leaked": []}},
+        },
+        triples = [linux, windows],
+        root_features = {"app": ["fast"]},
+        workspace_member_labels = {"codec": "@@//codec:codec_variant"},
+    )
+
+    app = dep_data["app"]
+    asserts.equals(env, ["codec2", "fast", "testing"], app["crate_features"])
+    asserts.equals(env, ["@@//codec:codec_variant", "@hub//codec-2.0.0"], app["deps"])
+    asserts.equals(env, ["@hub//windows-only-1.0.0"], [dep for deps in app["deps_by_platform"].values() for dep in deps])
+    asserts.equals(env, ["@hub//backend-1.0.0"], app["dev_deps"])
+    asserts.equals(env, {"@@//codec:codec_variant": "codec", "@hub//codec-2.0.0": "codec2"}, app["aliases"])
+    asserts.equals(env, ["fast"], by_crate["codec-2.0.0"].features_enabled[linux])
+
+    # Neither the other member nor the dev dependencies of a dependency request features.
+    asserts.equals(env, ["used"], dep_data["codec"]["crate_features"])
+    asserts.equals(env, [], by_crate["unused-1.0.0"].features_enabled[linux])
+
+    # The build script of a crate for Windows can run on Linux.
+    asserts.equals(env, ["@hub//build-helper-1.0.0"], by_crate["windows-only-1.0.0"].build_deps[linux])
+    return unittest.end(env)
+
+root_features_test = unittest.make(_root_features_impl)
+
+def _root_features_use_locked_versions_impl(ctx):
+    env = unittest.begin(ctx)
+
+    # Cargo.lock has schema only for the other member, and in a version that app cannot use.
+    _, dep_data = _root_features_dep_data(
+        members = [
+            _member("app", [{"name": "schema", "req": "^2"}]),
+            _member("other", [{"name": "schema", "req": "^1"}]),
+        ],
+        locked = {"app": [], "other": ["schema"]},
+        packages = [{"name": "schema", "version": "1.0.0"}],
+        facts = {"schema-1.0.0": {}},
+        triples = ["x86_64-unknown-linux-gnu"],
+        root_features = {"app": []},
+    )
+    asserts.equals(env, [], dep_data["app"]["deps"])
+    asserts.equals(env, ["@hub//schema-1.0.0"], dep_data["other"]["deps"])
+    return unittest.end(env)
+
+root_features_use_locked_versions_test = unittest.make(_root_features_use_locked_versions_impl)
+
+def _root_features_path_dependency_impl(ctx):
+    env = unittest.begin(ctx)
+
+    # The path names one package. Its requirement is `*`, which does not match a prerelease, and no
+    # requirement can tell versions apart that differ only in their build metadata.
+    label = "@@//codec:codec_variant"
+    for name, member_version, packages, locked, expected in [
+        ("prerelease", "2.0.0-beta.1", [("2.0.0-beta.2", {})], ["2.0.0-beta.1", "2.0.0-beta.2"], label),
+        ("build metadata", "2.0.0-beta.2+local", [("2.0.0-beta.2", {})], ["2.0.0-beta.2", "2.0.0-beta.2+local"], label),
+        ("not a member, older", None, [("1.8.0", {"manifest_path": "/ws/codec/Cargo.toml"}), ("2.3.0", {})], ["1.8.0", "2.3.0"], "@hub//codec-1.8.0"),
+        ("not a member, newer", None, [("1.8.0", {}), ("2.3.0", {"manifest_path": "/ws/codec/Cargo.toml"})], ["1.8.0", "2.3.0"], "@hub//codec-2.3.0"),
+        # Cargo.lock does not have this dependency. The label is that of the package itself, not of another version.
+        ("outdated Cargo.lock", "3.0.0", [("1.0.0", {}), ("2.0.0", {})], ["1.0.0", "2.0.0"], "//codec"),
+        ("outdated Cargo.lock, one version", "3.0.0", [("1.0.0", {})], ["1.0.0"], "//codec"),
+    ]:
+        _, dep_data = _root_features_dep_data(
+            members = [
+                _member("app", [
+                    {"name": "codec", "req": "*", "path": "/ws/codec"},
+                    {"name": "codec", "rename": "codec2", "req": ">=1.0.0-0", "optional": True},
+                ]),
+            ] + ([_member("codec", [], version = member_version)] if member_version else []),
+            locked = {"app": ["codec " + version for version in locked]},
+            packages = [{"name": "codec", "version": version} | package for version, package in packages],
+            facts = {"codec-" + version: {} for version, _ in packages},
+            triples = ["x86_64-unknown-linux-gnu"],
+            root_features = {"app": []},
+            workspace_member_labels = {"codec": label} if member_version else {},
+        )
+        asserts.equals(env, [expected], dep_data["app"]["deps"], name)
+    return unittest.end(env)
+
+root_features_path_dependency_test = unittest.make(_root_features_path_dependency_impl)
+
+def _root_features_platforms_impl(ctx):
+    env = unittest.begin(ctx)
+    linux = "x86_64-unknown-linux-gnu"
+    windows = "x86_64-pc-windows-msvc"
+    build = {"kind": "build"}
+    unix = {"target": "cfg(unix)"}
+    win = {"target": "cfg(windows)"}
+
+    def dep(name, *args, features = [], default = False):
+        result = {"name": name, "req": "*", "path": "/ws/" + name, "features": features, "uses_default_features": default}
+        for arg in args:
+            result = result | arg
+        return result
+
+    layout = {"wide": ["layout-codegen/wide"]}
+    bindings = _member("bindings", [dep("linkage", build)], {"runtime": ["linkage/runtime"], "static": ["linkage/static"]})
+    linkage = _member("linkage", [], {"runtime": [], "static": []})
+    helper = _member("helper", [], {"default": []}, kind = "proc-macro")
+    num = _member("num", [], {"std": []})
+
+    # Listed are the features of a crate on Linux and on Windows.
+    for name, members, roots, crate, expected in [
+        # A Linux build uses none of these build tools, but a build for Windows uses them on Linux.
+        ("proc macro", [_member("app", [dep("helper", win, default = True)]), helper], {"app": []}, "helper", (["default"], ["default"])),
+        ("proc macro for tests", [
+            _member("derive", [dep("helper", win, {"kind": "dev"})], {"verify": ["helper/default"]}, kind = "proc-macro"),
+            helper,
+        ], {"derive": ["verify"]}, "helper", (["default"], ["default"])),
+        ("proc macro of a binary", [
+            _member("derive", [dep("helper", win, default = True)], kind = "proc-macro"),
+            helper,
+        ], {"derive": []}, "helper", (["default"], ["default"])),
+        ("build tool of a crate for Windows", [
+            _member("app", [dep("engine", win, features = ["emit"])]),
+            _member("engine", [dep("helper", build)], {"emit": ["helper/default"]}),
+            helper,
+        ], {"app": []}, "helper", (["default"], ["default"])),
+        # Linux builds use these crates, so requests on Windows must not change them there.
+        ("default features", [
+            _member("app", [dep("firmware", win, features = ["hosted"])]),
+            _member("firmware", [dep("helper")], {"hosted": ["helper/default"]}),
+            helper,
+        ], {"app": [], "firmware": []}, "helper", ([], ["default"])),
+        ("build tool that only runs on Linux", [
+            _member("app", [dep("num"), dep("codegen", build, unix)]),
+            _member("codegen", [dep("preview", win)]),
+            _member("preview", [dep("num", features = ["std"])]),
+            num,
+        ], {"app": []}, "num", ([], [])),
+        ("build dependencies", [
+            _member("app", [dep("bindings", build, unix, features = ["runtime"]), dep("bindings", build, win, features = ["static"])]),
+            bindings,
+            linkage,
+        ], {"app": []}, "linkage", (["runtime"], ["static"])),
+        ("dependencies", [
+            _member("app", [dep("bindings", unix, features = ["runtime"]), dep("bindings", win, features = ["static"])]),
+            bindings,
+            linkage,
+        ], {"app": []}, "linkage", (["runtime"], ["static"])),
+        ("build dependency of another root", [
+            _member("reader", [dep("layout", unix)]),
+            _member("icons", [dep("layout", build, win, features = ["wide"])]),
+            _member("layout", [dep("layout-codegen", build)], layout),
+            _member("layout-codegen", [], {"wide": []}),
+        ], {"reader": [], "icons": []}, "layout-codegen", ([], ["wide"])),
+        ("dependency of an unused crate", [
+            _member("app", [dep("layout"), dep("panel", unix)]),
+            _member("panel", [dep("layout", win, features = ["wide"])]),
+            _member("layout", [dep("layout-codegen")], layout),
+            _member("layout-codegen", [], {"wide": []}, kind = "proc-macro"),
+        ], {"app": []}, "layout-codegen", ([], [])),
+        # The macro has the renamed dependency only on Windows, where only the build for Linux uses it.
+        ("renamed dependency of a proc macro", [
+            _member("app", [dep("derive", unix, features = ["dialogs"])]),
+            _member("derive", [dep("num", win, {"rename": "dialogs", "optional": True}, features = ["std"])], {"dialogs": ["dep:dialogs"]}, kind = "proc-macro"),
+            num,
+        ], {"app": []}, "num", (["std"], ["std"])),
+    ]:
+        both, linux_only, windows_only = [
+            _root_features_dep_data(
+                members = json.decode(json.encode(members)),
+                locked = {member["name"]: [dep["name"] for dep in member["dependencies"]] for member in members},
+                packages = [],
+                facts = {},
+                triples = triples,
+                root_features = roots,
+                workspace_member_labels = {member["name"]: "@@//" + member["name"] for member in members},
+            )[0]
+            for triples in [[linux, windows], [linux], [windows]]
+        ]
+        features = both[crate + "-1.0.0"].features_enabled
+        asserts.equals(env, expected, (features[linux], features[windows]), name)
+
+        # Another platform does not change what a native build uses.
+        for triple, alone in [(linux, linux_only), (windows, windows_only)]:
+            for fq, resolution in alone.items():
+                fields = ["features_enabled", "deps", "build_deps"]
+                if any([getattr(resolution, field)[triple] for field in fields]):
+                    for field in fields:
+                        asserts.equals(env, getattr(resolution, field)[triple], getattr(both[fq], field)[triple], name)
+                    labels = resolution.deps[triple] + resolution.build_deps[triple]
+                    names, alone_names = [{label: aliases.get(label) for label in labels} for aliases in [both[fq].aliases, resolution.aliases]]
+                    asserts.equals(env, alone_names, names, name)
+    return unittest.end(env)
+
+root_features_platforms_test = unittest.make(_root_features_platforms_impl)
+
+def _unlabeled_member_impl(ctx):
+    env = unittest.begin(ctx)
+    windows = "x86_64-pc-windows-msvc"
+
+    # codegen only runs on Linux, so nothing may depend on sdk there, not even through an alias.
+    for sdk, labels in [("@hub//sdk-1.0.0", {}), ("@@//sdk", {"sdk": "@@//sdk"})]:
+        _, dep_data = _root_features_dep_data(
+            members = [
+                _member("app", [{"name": "codegen", "req": "*", "path": "/ws/codegen", "kind": "build", "target": "cfg(unix)"}]),
+                _member("codegen", [{"name": "sdk", "req": "*", "path": "/ws/sdk", "target": "cfg(windows)"}]),
+                _member("sdk", []),
+            ],
+            locked = {"app": ["codegen"], "codegen": ["sdk"]},
+            packages = [],
+            facts = {},
+            triples = ["x86_64-unknown-linux-gnu", windows],
+            root_features = {"app": []},
+            workspace_member_labels = {"codegen": "@@//codegen"} | labels,
+        )
+        asserts.equals(env, [], dep_data["codegen"]["deps"])
+        asserts.equals(env, {"@rules_rs//rs/platforms/config:" + windows: [sdk]}, dep_data["codegen"]["deps_by_platform"])
+        asserts.equals(env, ([], {"@rules_rs//rs/platforms/config:" + windows: [(sdk, "sdk")]}), dep_data["codegen"]["aliases_by_kind"]["deps"])
+    return unittest.end(env)
+
+unlabeled_member_test = unittest.make(_unlabeled_member_impl)
+
+def _patched_member_impl(ctx):
+    env = unittest.begin(ctx)
+
+    # `[patch.crates-io]` replaces the registry versions of codec with the member.
+    by_crate, dep_data = _root_features_dep_data(
+        members = [
+            _member("codec", [
+                {"name": "codec", "req": "^1", "kind": "dev", "features": ["test-support"], "uses_default_features": False},
+                {"name": "helper", "req": "^1", "kind": "dev"},
+            ], features = {"test-support": []}),
+            _member("helper", []),
+        ],
+        locked = {"codec": ["codec", "helper"]},
+        packages = [],
+        facts = {},
+        triples = ["x86_64-unknown-linux-gnu"],
+        root_features = {"codec": []},
+        workspace_member_labels = {"helper": "@@//helper"},
+    )
+    asserts.equals(env, ["test-support"], by_crate["codec-1.0.0"].features_enabled["x86_64-unknown-linux-gnu"])
+    asserts.equals(env, ["@@//helper"], dep_data["codec"]["dev_deps"])
+    asserts.equals(env, {"@@//helper": "helper"}, dep_data["codec"]["aliases"])
+    return unittest.end(env)
+
+patched_member_test = unittest.make(_patched_member_impl)
+
 def _undeclared_default_feature_impl(ctx):
     env = unittest.begin(ctx)
     triple = "x86_64-unknown-linux-gnu"
@@ -848,4 +1180,10 @@ def cargo_workspace_graph_tests():
         dependency_names_test,
         undeclared_default_feature_test,
         repeated_dependency_features_test,
+        root_features_test,
+        root_features_use_locked_versions_test,
+        root_features_path_dependency_test,
+        root_features_platforms_test,
+        unlabeled_member_test,
+        patched_member_test,
     )

@@ -256,6 +256,79 @@ the name is available, including on case-insensitive filesystems. When
 members use the same name differently, each can use its own `all_crate_deps()`
 and `aliases()` to get its declared version.
 
+### Cargo feature variants
+
+By default, a hub resolves features for the whole Cargo workspace at once: every
+member has its default features and any that another member asks for. To check a
+crate with other features, declare another hub for the same `Cargo.lock`.
+
+`root_features` resolves only what the given members need, including their dev
+dependencies, with exactly the given features. List `default` to get the default
+features. The dev dependencies of other members are not resolved, so build tests
+only for the given members. The `deps` of a `crate.annotation` are not Cargo dependencies
+and are not followed, so if a patched crate needs them, use a separate hub without
+`root_features` for them. `feature_powerset` does the same for every subset of up
+to six features of one member:
+
+```bzl
+crate.from_cargo(
+    name = "my_app_features",
+    cargo_lock = "//:Cargo.lock",
+    cargo_toml = "//:Cargo.toml",
+    feature_powerset = {"my-app": ["default", "tls"]},
+    incompatible_no_root_alias_targets = True,
+    incompatible_no_root_crate_data = True,
+    platform_triples = [...],
+    workspace_member_labels = {"my-helper": "//helper:helper_{variant}"},
+)
+use_repo(crate, "my_app_features")
+```
+
+`FEATURE_VARIANTS` in `@my_app_features//:variants.bzl` maps each sorted tuple of
+features to a variant. A variant has a `name`, and a `packages` dictionary with the
+`aliases`, `all_crate_deps` and `crate_data` functions of each workspace member:
+
+```bzl
+load("@my_app_features//:variants.bzl", "FEATURE_VARIANTS")
+load("@rules_rs//rs:rust_library.bzl", "rust_library")
+
+[
+    rust_library(
+        name = "my_app_" + variant.name,
+        srcs = glob(["src/**/*.rs"]),
+        aliases = variant.packages["my-app"].aliases(normal = True),
+        crate_features = variant.packages["my-app"].crate_data()["crate_features"] + select(
+            variant.packages["my-app"].crate_data()["crate_features_by_platform"] | {"//conditions:default": []},
+        ),
+        crate_name = "my_app",
+        deps = variant.packages["my-app"].all_crate_deps(normal = True),
+    )
+    for variant in FEATURE_VARIANTS.values()
+]
+```
+
+A workspace member that `my-app` depends on also needs a target for each variant,
+because its features can differ. `workspace_member_labels` gives the label of that
+target, in which `{variant}` stands for the name of the variant. Set the `crate_name`
+from the member's `crate_data()` on these targets, and `tags = ["manual"]`: a variant
+that does not use the member does not resolve the features of its dependencies, so
+`bazel build //...` could not compile that target. Pass the dependency kinds to
+`aliases()`, as above: without them, it also returns the targets that only other
+platforms use, and those of members without a label.
+
+These hubs have aliases with a version, such as `@my_app_features//serde-1.0.228`,
+but no `@my_app_features//serde`. As in other hubs, features are the same for
+normal, build and dev dependencies on a platform. Cargo's resolver 2 can separate
+them, so keep a Cargo check if you depend on that. Each platform is resolved like a
+native Cargo build on it. That is not possible with `use_legacy_rules_rust_platforms`,
+where GNU and musl are one platform, as are MSVC and gnullvm.
+
+Cross builds are best effort: Cargo resolves build tools for each pair of host and
+target, but a hub has one set of features for each crate and platform. It also does
+not know which crates are proc macros, so on the host it adds every crate that only
+other platforms use. In a cross build, a crate on the host can therefore lack a
+feature or have an extra one.
+
 ### Cargo lint configuration
 
 Enable Cargo lint configuration for a dependency closure through its

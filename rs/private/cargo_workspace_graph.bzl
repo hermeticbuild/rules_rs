@@ -198,13 +198,13 @@ def cargo_toml_fact(cargo_toml_json, workspace_cargo_toml_json = None, strip_pre
         strip_prefix = strip_prefix,
     )
 
-def prepare_possible_deps(dependencies, converter = None, skip_internal_rustc_placeholder_crates = True):
+def prepare_possible_deps(dependencies, converter = None, skip_internal_rustc_placeholder_crates = True, include_dev = False):
     possible_deps = []
 
     for dep in dependencies:
         dep = converter(dep) if converter else dict(dep)
 
-        if dep.get("kind") == "dev":
+        if dep.get("kind") == "dev" and not include_dev:
             continue
 
         if skip_internal_rustc_placeholder_crates and _dep_package_name(dep) in _INTERNAL_RUSTC_PLACEHOLDER_CRATES:
@@ -422,7 +422,33 @@ def resolve_cargo_workspace_members(
         validate_lockfile = True,
         debug = False,
         dep_label_prefix = "//",
-        skip_internal_rustc_placeholder_crates = True):
+        skip_internal_rustc_placeholder_crates = True,
+        root_features = None,
+        workspace_member_labels = {}):
+    """Resolves the dependencies and features of a Cargo workspace in place.
+
+    By default, every member is in the graph with its default features. Set
+    root_features to start from some members with exactly the given features.
+
+    Args:
+      ctx: The module or repository context for progress reports, or None.
+      cargo_metadata: The output of `cargo metadata` for the workspace.
+      packages: The external packages in Cargo.lock.
+      workspace_members: The workspace members in Cargo.lock.
+      package_resolution: The result of resolve_package_facts().
+      annotations: The crate annotations by crate name and version.
+      platforms: The result of cargo_platforms().
+      materialize_workspace_members: Whether the hub has targets for workspace members.
+      validate_lockfile: Whether to fail if Cargo.lock does not satisfy Cargo.toml.
+      debug: Whether to print details.
+      dep_label_prefix: The prefix of the labels of crates.
+      skip_internal_rustc_placeholder_crates: Whether to ignore rustc-std-workspace-* crates.
+      root_features: The features to request, by workspace member, or None.
+      workspace_member_labels: The labels of the targets for workspace members, with root_features.
+
+    Returns:
+      The names for which the hub can have an alias. There are none with root_features.
+    """
     platform_triples = platforms.bits.keys()
 
     feature_resolutions_by_fq_crate = package_resolution.feature_resolutions_by_fq_crate
@@ -440,6 +466,8 @@ def resolve_cargo_workspace_members(
         for package in packages + cargo_metadata["packages"]
         if package.get("manifest_path")
     }
+    locked_by_name = {package["name"]: [package["version"]] for package in packages + workspace_members}
+    roots = []
     for package in cargo_metadata["packages"]:
         name = package["name"]
         version = package["version"]
@@ -461,11 +489,17 @@ def resolve_cargo_workspace_members(
                 versions = [local_version]
             if versions:
                 dep["locked_versions"] = versions
+            if root_features != None and local_version:
+                # A path names one package. Do not use another version if Cargo.lock is out of date.
+                versions = locked_dependency_versions(lockfile_pkg, locked_by_name).get(dep_name, [])
+                dep["locked_versions"] = [local_version] if local_version in versions else []
 
+        is_root = root_features != None and name in root_features
         possible_features = package.get("features", {})
         possible_deps = prepare_possible_deps(
             dependencies,
             converter = cargo_metadata_dep_to_dep_dict,
+            include_dev = is_root,
             skip_internal_rustc_placeholder_crates = skip_internal_rustc_placeholder_crates,
         )
 
@@ -477,10 +511,22 @@ def resolve_cargo_workspace_members(
         }
 
         feature_resolutions = new_feature_resolutions(package_index, possible_deps, possible_features)
+        if is_root:
+            for feature in root_features[name]:
+                if feature not in possible_features:
+                    fail("Cargo workspace member %r has no feature %r" % (name, feature))
+            feature_resolutions.feature_seeds.append((root_features[name], platforms.all_mask))
+            roots.append(package_index)
+
         resolver_package["feature_resolutions"] = feature_resolutions
         feature_resolutions_by_fq_crate[fq_crate(name, version)] = feature_resolutions
 
         resolver_packages.append(resolver_package)
+
+    member_names = [package["name"] for package in cargo_metadata["packages"]]
+    for name in list(root_features or {}) + list(workspace_member_labels):
+        if name not in member_names:
+            fail("%r is not a Cargo workspace member. The members are %s" % (name, sorted(member_names)))
 
     _resolve_possible_deps(
         resolver_packages,
@@ -495,10 +541,15 @@ def resolve_cargo_workspace_members(
     renamed_default_workspace_dep_by_name = {}
     workspace_dep_by_rename = {}
     workspace_dep_labels_by_triple = {triple: set() for triple in platform_triples}
+    external_keys = set([(package["name"], package["version"]) for package in packages])
+    member_dirs = {
+        (package["name"], package["version"]): normalize_path(package["manifest_path"]).removesuffix("/Cargo.toml")
+        for package in cargo_metadata["packages"]
+    }
 
     for package in cargo_metadata["packages"]:
         package_feature_resolutions = feature_resolutions_by_fq_crate[fq_crate(package["name"], package["version"])]
-        if "default" in package.get("features", {}):
+        if root_features == None and "default" in package.get("features", {}):
             package_feature_resolutions.feature_seeds.append((["default"], platforms.all_mask))
 
         locked = workspace_versions.get(package["name"], {})
@@ -524,6 +575,17 @@ def resolve_cargo_workspace_members(
                         req,
                         locked_version,
                     ))
+
+            if root_features != None:
+                # The resolver requests the features, and only for members that the roots need.
+                dep["bazel_target"] = dep_label_prefix + dep_fq
+                if source and (dep_package, locked_version) in member_dirs and (dep_package, locked_version) not in external_keys:
+                    # `[patch]` replaces the registry crate with this member.
+                    dep["path"] = member_dirs[(dep_package, locked_version)]
+                    is_first_party_dep = True
+                if is_first_party_dep:
+                    dep["bazel_target"] = workspace_member_labels.get(dep_package, dep["bazel_target"])
+                continue
 
             features = dep.get("features", [])
             if dep.get("uses_default_features"):
@@ -573,7 +635,7 @@ def resolve_cargo_workspace_members(
                     if triple in platforms.bits:
                         seeds.append((features, platforms.bits[triple]))
 
-    resolve(ctx, resolver_packages, platforms, debug)
+    resolve(ctx, resolver_packages, platforms, debug, roots = None if root_features == None else roots)
 
     for package in packages:
         feature_resolutions = package["feature_resolutions"]
@@ -618,6 +680,17 @@ def workspace_dep_data(
         workspace_package,
         use_legacy_rules_rust_platforms,
         lint_configs = {}):
+    """Returns the data for data.bzl of each workspace member, by Bazel package.
+
+    Args:
+      cargo_metadata: The output of `cargo metadata` for the workspace.
+      feature_resolutions_by_fq_crate: The resolved features and dependencies.
+      platforms: The result of cargo_platforms().
+      repo_root: The directory of the Cargo workspace.
+      workspace_package: The Bazel package of the Cargo workspace.
+      use_legacy_rules_rust_platforms: Whether to use the platforms of rules_rust.
+      lint_configs: The labels of lint configurations by Bazel package.
+    """
     platform_triples = platforms.bits.keys()
     crate_names = {
         normalize_path(package["manifest_path"]).removesuffix("/Cargo.toml"): _library_crate_name(package)
