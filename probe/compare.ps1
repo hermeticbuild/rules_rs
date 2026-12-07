@@ -5,8 +5,16 @@ Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-ar
 $env:PROBE_CL = (Get-Command cl.exe).Source
 Write-Host "OS=$([Environment]::OSVersion.VersionString) MSVC=$env:PROBE_CL"
 $runner = (Resolve-Path runner-source).Path.Replace('\','/')
-$member = 'probe/crates/transports/transport_adapter/native_backend'
-foreach ($layout in 'compact','workspace') {
+$baseMember = 'probe/crates/transports/transport_adapter/native_backend'
+$deepParent = 'probe/crates/transports/transport_adapter/codegen/backends/windows/metadata/native_helpers'
+$deepMember = "$deepParent/native_backend"
+New-Item -Type Directory -Path $deepMember -Force | Out-Null
+Copy-Item "$baseMember/build.rs","$baseMember/probe.c" $deepMember
+Copy-Item 'probe/crates/transports/transport_adapter/BUILD.bazel','probe/crates/transports/transport_adapter/LICENSE' $deepParent
+(Get-Content "$baseMember/BUILD.bazel" -Raw).Replace('//probe/crates/transports/transport_adapter:LICENSE', "//${deepParent}:LICENSE") | Set-Content "$deepMember/BUILD.bazel"
+foreach ($member in $baseMember,$deepMember) {
+  foreach ($layout in 'compact','workspace') {
+    Write-Host "Testing member=$member layout=$layout"
     bazel --ignore_all_rc_files --output_base=C:/b --windows_enable_symlinks build `
         "--override_repository=+rules_rust+rules_rust=$runner" `
         --host_platform=//rs/platforms:x86_64-pc-windows-msvc --platforms=//rs/platforms:x86_64-pc-windows-msvc `
@@ -14,4 +22,5 @@ foreach ($layout in 'compact','workspace') {
         --verbose_failures "--define=layout=$layout" "//${member}:probe"
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     Get-Content "bazel-bin/$member/probe.out_dir/layout.txt"
+  }
 }
