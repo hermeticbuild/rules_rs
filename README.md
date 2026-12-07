@@ -248,6 +248,44 @@ the name is available, including on case-insensitive filesystems. When
 members use the same name differently, each can use its own `all_crate_deps()`
 and `aliases()` to get its declared version.
 
+### Cargo examples
+
+Each member's `data.bzl` also has an `examples()` function. Call it from the
+BUILD file next to the member's `Cargo.toml`:
+
+```bzl
+load("@crates//my-app:data.bzl", "all_crate_deps", "examples")
+load("@rules_rs//rs:rust_binary.bzl", "rust_binary")
+
+[
+    rust_binary(
+        name = "example_" + name,
+        srcs = [example["src"]],
+        edition = example["edition"],
+        deps = [":lib"] + all_crate_deps(
+            normal = True,
+            normal_dev = True,
+        ),
+    )
+    for name, example in examples().items()
+    if example["crate_types"] == ["bin"] and not example["src"].startswith("../")
+]
+```
+
+It returns the examples that Cargo finds for that package, by name. `src` is
+relative to `Cargo.toml`. For a file outside the package it starts with `../`,
+which Bazel does not accept in `srcs`. Export such a file from its own package,
+and declare that example with a label such as `//shared:demo.rs`.
+`crate_types` tells you which Rust rule to use. `required_features` lists the
+features that the example needs, so skip an example if you build the package
+without them.
+
+`examples()` globs `examples/*.rs` and `examples/*/main.rs`, so Bazel notices
+when you add or remove an example. As with any glob, it does not see files
+below a directory that has its own BUILD file. Unlike Cargo, it follows symbolic
+links to directories, so set `path` or `autoexamples = false` in `Cargo.toml` if
+`examples` contains one with a `main.rs` that is not an example.
+
 ### Cargo lint configuration
 
 Enable Cargo lint configuration for a dependency closure through its
