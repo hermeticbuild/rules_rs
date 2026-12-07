@@ -1,5 +1,8 @@
 pub const README: &str = README_CONTENT;
 pub const README_PATH: &str = env!("CARGO_PKG_README");
+pub const README_IS_FILE: &str = env!("README_IS_FILE");
+pub const LICENSE_PATH: &str = env!("CARGO_PKG_LICENSE_FILE");
+pub const CRATE_INPUT: &str = include_str!("../_rules_rs_inherited_readme");
 pub const LICENSE: &str = env!("INHERITED_LICENSE");
 pub const AUTHORS: &str = env!("CARGO_PKG_AUTHORS");
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

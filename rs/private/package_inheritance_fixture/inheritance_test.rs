@@ -24,3 +24,23 @@ fn explicit_false_disables_readme_discovery() {
     assert_eq!(disabled::README_PATH, "");
     assert_eq!(disabled::LICENSE, "disabled license");
 }
+
+#[test]
+fn an_unread_missing_readme_keeps_its_declared_path() {
+    assert_eq!(missing::README_PATH, "../docs/missing.md");
+    assert_eq!(missing::README_IS_FILE, "false");
+}
+
+#[test]
+fn inherited_paths_are_relative_to_the_crate() {
+    assert_eq!(same::README_PATH, "README.md");
+    assert_eq!(same::LICENSE_PATH, "LICENSE");
+    assert_eq!(named::README_PATH, "../docs/README.md");
+    assert_eq!(implicit::LICENSE_PATH, "../../LICENSE");
+    assert_eq!(sibling::README_PATH, "../workspace/README");
+}
+
+#[test]
+fn inheritance_preserves_existing_crate_files() {
+    assert_eq!(same::CRATE_INPUT, "crate-owned input\n");
+}

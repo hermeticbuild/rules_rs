@@ -54,6 +54,24 @@ def _readme_test_impl(ctx):
         asserts.equals(env, expected, variables["CARGO_PKG_README"])
     return unittest.end(env)
 
+def _underscore_fields_test_impl(ctx):
+    env = unittest.begin(ctx)
+    for package in [
+        {"license_file": "LICENSE", "rust_version": "1.82"},
+        {"license_file": {"workspace": True}, "rust_version": {"workspace": True}},
+    ]:
+        manifest, _ = inherit_workspace_package_fields(
+            None,
+            {"package": package},
+            {"workspace": {"package": {"license-file": "LICENSE", "rust-version": "1.82"}}},
+            None,
+            None,
+        )
+        _, variables = _cargo_values(manifest["package"])
+        asserts.equals(env, "", variables["CARGO_PKG_LICENSE_FILE"])
+        asserts.equals(env, "", variables["CARGO_PKG_RUST_VERSION"])
+    return unittest.end(env)
+
 def _inherited_readme_subject_impl(ctx):
     # The workspace entry exists, but its resolved target is in a sibling checkout.
     readme = struct(exists = True, is_dir = False, realpath = "/checkout-other/README.md")
@@ -79,6 +97,7 @@ _inherited_readme_subject = rule(implementation = _inherited_readme_subject_impl
 _inherited_readme_failure_test = analysistest.make(_inherited_readme_test_impl, attrs = {"expected_error": attr.string()}, expect_failure = True)
 _build_script_test = unittest.make(_build_script_test_impl)
 _readme_test = unittest.make(_readme_test_impl)
+_underscore_fields_test = unittest.make(_underscore_fields_test_impl)
 
 def _inherited_readme_test(name, workspace_readme, expected_error):
     subject = name + "_subject"
@@ -88,9 +107,10 @@ def _inherited_readme_test(name, workspace_readme, expected_error):
 def cargo_manifest_tests():
     _build_script_test(name = "repository_build_script_test")
     _readme_test(name = "repository_readme_test")
+    _underscore_fields_test(name = "repository_underscore_fields_test")
     _inherited_readme_test("repository_inherited_readme_test", False, "Missing workspace.package.readme")
     _inherited_readme_test("repository_external_readme_test", True, "workspace.package.readme resolves outside the source checkout")
     native.test_suite(
         name = "cargo_manifest_tests",
-        tests = [":repository_build_script_test", ":repository_readme_test", ":repository_inherited_readme_test", ":repository_external_readme_test"],
+        tests = [":repository_build_script_test", ":repository_readme_test", ":repository_underscore_fields_test", ":repository_inherited_readme_test", ":repository_external_readme_test"],
     )

@@ -15,6 +15,7 @@ rust_test(
         "@inheritance_checkout//b/member:boolean",
         "@inheritance_checkout//c/member:named",
         "@inheritance_checkout//disabled/member:disabled",
+        "@inheritance_checkout//missing/member:missing",
         "@inheritance_checkout//same",
         "@inheritance_checkout//sibling",
     ],

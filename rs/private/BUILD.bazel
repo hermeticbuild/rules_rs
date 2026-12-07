@@ -210,6 +210,7 @@ bzl_library(
     visibility = ["//rs:__subpackages__"],
     deps = [
         ":cargo_toml_utils",
+        ":cargo_workspace_graph",
         ":select_utils",
         ":semver",
         "@bazel_skylib//lib:paths",

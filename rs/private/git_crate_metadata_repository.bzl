@@ -14,7 +14,8 @@ def crate(
         is_proc_macro,
         has_lib,
         binaries,
-        package_metadata_bazel_deps):
+        package_metadata_bazel_deps,
+        inherited_file_paths = []):
 {rust_crate_call}""".format(
         hub_name = rctx.attr.hub_name,
         rust_crate_call = render_rust_crate_call(
@@ -29,6 +30,7 @@ def crate(
                 crate_root = "crate_root",
                 edition = "edition",
                 has_lib = "has_lib",
+                inherited_file_paths = "inherited_file_paths",
                 is_proc_macro = "is_proc_macro",
                 links = "links",
                 name = repr(rctx.attr.package_name),

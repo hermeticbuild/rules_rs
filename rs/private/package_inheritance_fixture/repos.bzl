@@ -11,6 +11,7 @@ _CASES = [
     ("sibling", "workspace", "sibling", "", "README"),
     ("same", "same", "same", "", "README.md"),
     ("disabled", "disabled", "disabled/member", "readme = true\n", "README.md"),
+    ("missing", "missing", "missing/member", 'readme = "docs/missing.md"\n', None),
 ]
 
 def _source_impl(rctx):
@@ -52,12 +53,14 @@ publish.workspace = true
         else:
             rctx.file(workspace + "/Cargo.toml", workspace_manifest)
             rctx.file(member + "/Cargo.toml", package_manifest)
-        rctx.file(workspace + "/" + readme_file, name + " readme\n")
+        if readme_file:
+            rctx.file(workspace + "/" + readme_file, name + " readme\n")
         rctx.file(workspace + "/LICENSE", name + " license\n")
+        rctx.file(member + "/_rules_rs_inherited_readme", "crate-owned input\n")
         rctx.file(workspace + "/docs/BUILD.bazel", "# A nested Bazel package must not hide inherited files.\n")
         rctx.template(member + "/build.rs", Label("//rs/private/package_inheritance_fixture:build.rs"), executable = False)
         rctx.template(member + "/src/lib.rs", Label("//rs/private/package_inheritance_fixture:lib.rs"), substitutions = {
-            "README_CONTENT": '""' if name == "disabled" else 'include_str!(concat!("../", env!("CARGO_PKG_README")))',
+            "README_CONTENT": 'include_str!(concat!("../", env!("CARGO_PKG_README")))' if readme_file and name != "disabled" else '""',
         }, executable = False)
 
     git = rctx.which("git")

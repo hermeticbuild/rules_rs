@@ -241,7 +241,7 @@ def select_dependency_version(dep, versions_by_name):
     req = dep.get("req")
     return select_matching_version(req, versions) if versions and req else None
 
-def _relative_to_workspace(path, workspace_root):
+def relative_to_workspace(path, workspace_root):
     normalized_root = normalize_path(workspace_root)
     normalized_path = normalize_path(path)
 
@@ -270,7 +270,7 @@ def _cargo_metadata_dep_paths_by_name(packages, workspace_root):
             if not dep_path:
                 continue
 
-            package_dirs[dep["name"]] = _relative_to_workspace(dep_path, workspace_root)
+            package_dirs[dep["name"]] = relative_to_workspace(dep_path, workspace_root)
 
     return package_dirs
 
