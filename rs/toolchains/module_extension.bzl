@@ -48,7 +48,10 @@ def _rustc_src_tool_suburl(version, iso_date = None):
     path = "rustc-{}-src".format(version)
     return iso_date + "/" + path if (iso_date and version in ("beta", "nightly")) else path
 
-def _urls_for_version(version, iso_date, rust_redist_archives):
+def _urls_for_version(version, iso_date, rust_redist_archives, exec_triple = None):
+    # rust-redist publishes the FreeBSD standard library but no FreeBSD host tools.
+    if exec_triple and exec_triple.system == "freebsd":
+        return DEFAULT_STATIC_RUST_URL_TEMPLATES
     if not iso_date and version in rust_redist_archives:
         return rust_redist_url_templates(version)
     return DEFAULT_STATIC_RUST_URL_TEMPLATES
@@ -60,8 +63,8 @@ _HOST_CARGO_TAG = tag_class(
             allow_single_file = True,
             doc = "Existing Cargo executable for %s %s." % (os, arch),
         )
-        for os in ["linux", "macos", "windows"]
-        for arch in ["amd64", "arm64"]
+        for os in ["freebsd", "linux", "macos", "windows"]
+        for arch in (["amd64"] if os == "freebsd" else ["amd64", "arm64"])
     },
 )
 
@@ -272,8 +275,7 @@ def _toolchains_impl(mctx):
 
     pending_downloads = {}
 
-    def _request_archive_sha(suburl, version, iso_date, allow_missing = False):
-        urls = _urls_for_version(version, iso_date, rust_redist_archives)
+    def _request_archive_sha(suburl, version, urls, allow_missing = False):
         archive_path = _archive_path(suburl, urls)
         if archive_path in new_facts:
             return bool(new_facts[archive_path])
@@ -281,7 +283,7 @@ def _toolchains_impl(mctx):
             return True
 
         sha = existing_facts.get(archive_path)
-        if not iso_date and version in rust_redist_archives:
+        if urls == rust_redist_url_templates(version):
             archives = rust_redist_archives[version]
             if archives == None and sha == None:
                 archives = _read_manifest(version, _request_manifest(version))
@@ -305,11 +307,15 @@ def _toolchains_impl(mctx):
         new_facts[archive_path] = sha
         return bool(sha)
 
+    def _tool_urls(tool_name, version, iso_date, target_triple):
+        exec_triple = None if tool_name == "rust-std" else target_triple
+        return _urls_for_version(version, iso_date, rust_redist_archives, exec_triple)
+
     def _request_sha(tool_name, version, iso_date, target_triple):
         return _request_archive_sha(
             produce_tool_suburl(tool_name, target_triple, version, iso_date),
             version,
-            iso_date,
+            _tool_urls(tool_name, version, iso_date, target_triple),
             allow_missing = tool_name == "rust-std",
         )
 
@@ -335,7 +341,7 @@ def _toolchains_impl(mctx):
         _request_archive_sha(
             _rustc_src_tool_suburl(base_version, iso_date),
             base_version,
-            iso_date,
+            _urls_for_version(base_version, iso_date, rust_redist_archives),
         )
 
     for version in rustfmt_versions:
@@ -365,7 +371,7 @@ def _toolchains_impl(mctx):
 
     def _sha_for(tool_name, version, iso_date, target_triple):
         suburl = produce_tool_suburl(tool_name, target_triple, version, iso_date)
-        urls = _urls_for_version(version, iso_date, rust_redist_archives)
+        urls = _tool_urls(tool_name, version, iso_date, target_triple)
         return new_facts[_archive_path(suburl, urls)]
 
     host_os, host_arch = repo_utils.platform(mctx).split("_", 1)
@@ -377,9 +383,9 @@ def _toolchains_impl(mctx):
     for version in all_versions:
         version_key = sanitize_version(version)
         base_version, iso_date = parsed_versions[version]
-        urls = _urls_for_version(base_version, iso_date, rust_redist_archives)
 
         for triple, exec_triple in exec_triples.items():
+            urls = _urls_for_version(base_version, iso_date, rust_redist_archives, exec_triple)
             triple_suffix = exec_triple.system + "_" + exec_triple.arch
             rustc_name = "rustc_{}_{}".format(triple_suffix, version_key)
             rustc_sha = _sha_for("rustc", base_version, iso_date, exec_triple)
@@ -430,6 +436,7 @@ def _toolchains_impl(mctx):
                 )
 
         if version in rust_versions:
+            urls = _urls_for_version(base_version, iso_date, rust_redist_archives)
             for target_triple in stdlib_targets_by_version[version]:
                 stdlib_repository(
                     name = "rust_stdlib_{}_{}".format(sanitize_triple(target_triple), version_key),
@@ -443,9 +450,9 @@ def _toolchains_impl(mctx):
     for version in rustfmt_versions:
         version_key = sanitize_version(version)
         base_version, iso_date = parsed_versions[version]
-        urls = _urls_for_version(base_version, iso_date, rust_redist_archives)
 
         for triple, exec_triple in exec_triples.items():
+            urls = _urls_for_version(base_version, iso_date, rust_redist_archives, exec_triple)
             triple_suffix = exec_triple.system + "_" + exec_triple.arch
 
             rustfmt_repository(
@@ -481,7 +488,7 @@ def _toolchains_impl(mctx):
                 iso_date = iso_date,
                 sha256 = _sha_for("rust-analyzer", base_version, iso_date, exec_triple),
                 rustc_sha256 = _sha_for("rustc", base_version, iso_date, exec_triple),
-                urls = urls,
+                urls = _urls_for_version(base_version, iso_date, rust_redist_archives, exec_triple),
             )
 
     if len(host_repos) != len(rust_versions):
