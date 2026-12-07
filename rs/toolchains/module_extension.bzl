@@ -185,19 +185,18 @@ def _toolchains_impl(mctx):
         )
     version_tags = repo_configs.values()
 
-    versions = set([])
-    rustfmt_versions = set([])
-    rust_analyzer_versions = set([])
-    upstream_versions = set([])
-
+    # Use the same tools for checksum requests and repository declarations.
+    preview_tools = {}
+    rust_versions = set()
+    upstream_versions = set()
     for tag in version_tags:
-        versions.add(tag.version)
-        rustfmt_versions.add(tag.rustfmt_version)
-        rust_analyzer_versions.add(tag.rust_analyzer_version)
+        rust_versions.add(tag.version)
+        preview_tools.setdefault(tag.version, {})["clippy"] = clippy_repository
+        preview_tools.setdefault(tag.rustfmt_version, {})["rustfmt"] = rustfmt_repository
+        preview_tools.setdefault(tag.rust_analyzer_version, {})["rust-analyzer"] = rust_analyzer_repository
         if not tag.use_rust_redist:
             upstream_versions.update([tag.version, tag.rustfmt_version, tag.rust_analyzer_version])
 
-    miri_versions = set([])
     miri_repo_configs = {}
     for mod in mctx.modules:
         for tag in mod.tags.experimental_miri:
@@ -217,15 +216,13 @@ def _toolchains_impl(mctx):
 
             if not existing:
                 miri_repo_configs[tag.name] = tag
-                miri_versions.add(tag.version)
-
-    rust_versions = versions | miri_versions
-    all_versions = rust_versions | rustfmt_versions | rust_analyzer_versions
+                rust_versions.add(tag.version)
+                preview_tools.setdefault(tag.version, {})["miri"] = miri_repository
 
     for triple in BPF_LINKER_SUPPORTED_EXEC_TRIPLES:
         declare_bpf_linker_repository(triple)
 
-    parsed_versions = {version: _parse_version(version) for version in all_versions}
+    parsed_versions = {version: _parse_version(version) for version in preview_tools}
     exec_triples = {triple: _parse_triple(triple) for triple in SUPPORTED_EXEC_TRIPLES}
 
     existing_facts = getattr(mctx, "facts", {}) or {}
@@ -310,47 +307,25 @@ def _toolchains_impl(mctx):
             allow_missing = tool_name == "rust-std",
         )
 
-    # Request checksums and discover which stdlib archives are available.
     stdlib_targets_by_version = {}
-    for version in rust_versions:
-        base_version, iso_date = parsed_versions[version]
-
+    for version, (base_version, iso_date) in parsed_versions.items():
         for exec_triple in exec_triples.values():
-            for tool_name in ["rustc", "cargo"]:
-                _request_sha(tool_name, base_version, iso_date, exec_triple)
-            if version in versions:
-                _request_sha("clippy", base_version, iso_date, exec_triple)
-            if version in miri_versions:
-                _request_sha("miri", base_version, iso_date, exec_triple)
+            _request_sha("rustc", base_version, iso_date, exec_triple)
+            if version in rust_versions:
+                _request_sha("cargo", base_version, iso_date, exec_triple)
+            for tool in preview_tools[version]:
+                _request_sha(tool, base_version, iso_date, exec_triple)
 
-        stdlib_targets_by_version[version] = [
-            target_triple
-            for target_triple in SUPPORTED_TIER_1_AND_2_TRIPLES
-            if _request_sha("rust-std", base_version, iso_date, _parse_triple(target_triple))
-        ]
+        if "rust-analyzer" in preview_tools[version]:
+            _request_sha("rust-src", base_version, iso_date, None)
 
-        _request_archive_sha(
-            rustc_src_archive(base_version, iso_date).suburl,
-            base_version,
-            iso_date,
-        )
-
-    for version in rustfmt_versions:
-        base_version, iso_date = parsed_versions[version]
-
-        for exec_triple in exec_triples.values():
-            # Rustfmt dynamically links against components in rustc, so we need both.
-            for tool_name in ["rustc", "rustfmt"]:
-                _request_sha(tool_name, base_version, iso_date, exec_triple)
-
-    for version in rust_analyzer_versions:
-        base_version, iso_date = parsed_versions[version]
-
-        _request_sha("rust-src", base_version, iso_date, None)
-
-        for exec_triple in exec_triples.values():
-            for tool_name in ["rustc", "rust-analyzer"]:
-                _request_sha(tool_name, base_version, iso_date, exec_triple)
+        if version in rust_versions:
+            stdlib_targets_by_version[version] = [
+                target_triple
+                for target_triple in SUPPORTED_TIER_1_AND_2_TRIPLES
+                if _request_sha("rust-std", base_version, iso_date, _parse_triple(target_triple))
+            ]
+            _request_archive_sha(rustc_src_archive(base_version, iso_date).suburl, base_version, iso_date)
 
     # Finish downloads and record facts.
     for archive_path, token in pending_downloads.items():
@@ -369,11 +344,11 @@ def _toolchains_impl(mctx):
     host_os = "macos" if host_os == "darwin" else host_os
     host_platform = "%s_%s" % (host_os, host_arch)
     host_arch = {"amd64": "x86_64", "arm64": "aarch64"}.get(host_arch, host_arch)
+    host_exe_suffix = ".exe" if host_os == "windows" else ""
     host_repos = {}
 
-    for version in all_versions:
+    for version, (base_version, iso_date) in parsed_versions.items():
         version_key = sanitize_version(version)
-        base_version, iso_date = parsed_versions[version]
         urls = _urls_for_version(base_version, iso_date, rust_redist_archives)
 
         for triple, exec_triple in exec_triples.items():
@@ -404,27 +379,25 @@ def _toolchains_impl(mctx):
                     urls = urls,
                 )
 
-            if version in versions:
-                clippy_repository(
-                    name = "clippy_{}_{}".format(triple_suffix, version_key),
+            for tool, repository in preview_tools[version].items():
+                repository(
+                    name = "{}_{}_{}".format(tool.replace("-", "_"), triple_suffix, version_key),
                     triple = triple,
                     version = base_version,
                     iso_date = iso_date,
-                    sha256 = _sha_for("clippy", base_version, iso_date, exec_triple),
+                    sha256 = _sha_for(tool, base_version, iso_date, exec_triple),
                     rustc_sha256 = rustc_sha,
                     urls = urls,
                 )
 
-            if version in miri_versions:
-                miri_repository(
-                    name = "miri_{}_{}".format(triple_suffix, version_key),
-                    triple = triple,
-                    version = base_version,
-                    iso_date = iso_date,
-                    sha256 = _sha_for("miri", base_version, iso_date, exec_triple),
-                    rustc_sha256 = rustc_sha,
-                    urls = urls,
-                )
+        if "rust-analyzer" in preview_tools[version]:
+            rust_src_repository(
+                name = "rust_src_{}".format(version_key),
+                version = base_version,
+                iso_date = iso_date,
+                sha256 = _sha_for("rust-src", base_version, iso_date, None),
+                urls = urls,
+            )
 
         if version in rust_versions:
             for target_triple in stdlib_targets_by_version[version]:
@@ -437,68 +410,18 @@ def _toolchains_impl(mctx):
                     urls = urls,
                 )
 
-    for version in rustfmt_versions:
-        version_key = sanitize_version(version)
-        base_version, iso_date = parsed_versions[version]
-        urls = _urls_for_version(base_version, iso_date, rust_redist_archives)
-
-        for triple, exec_triple in exec_triples.items():
-            triple_suffix = exec_triple.system + "_" + exec_triple.arch
-
-            rustfmt_repository(
-                name = "rustfmt_{}_{}".format(triple_suffix, version_key),
-                triple = triple,
+            if version not in host_repos:
+                fail("Could not find host Cargo repository for {}-{}".format(host_os, host_arch))
+            host_repo = host_repos[version]
+            rustc_src_repository(
+                name = "rustc_src_{}".format(version_key),
                 version = base_version,
                 iso_date = iso_date,
-                sha256 = _sha_for("rustfmt", base_version, iso_date, exec_triple),
-                rustc_sha256 = _sha_for("rustc", base_version, iso_date, exec_triple),
+                sha256 = new_facts[_archive_path(rustc_src_archive(base_version, iso_date).suburl, urls)],
+                cargo = "@{}//:bin/cargo{}".format(host_repo.cargo, host_exe_suffix),
+                rustc = "@{}//:bin/rustc{}".format(host_repo.rustc, host_exe_suffix),
                 urls = urls,
             )
-
-    for version in rust_analyzer_versions:
-        version_key = sanitize_version(version)
-        base_version, iso_date = parsed_versions[version]
-        urls = _urls_for_version(base_version, iso_date, rust_redist_archives)
-
-        rust_src_repository(
-            name = "rust_src_{}".format(version_key),
-            version = base_version,
-            iso_date = iso_date,
-            sha256 = _sha_for("rust-src", base_version, iso_date, None),
-            urls = urls,
-        )
-
-        for triple, exec_triple in exec_triples.items():
-            triple_suffix = exec_triple.system + "_" + exec_triple.arch
-
-            rust_analyzer_repository(
-                name = "rust_analyzer_{}_{}".format(triple_suffix, version_key),
-                triple = triple,
-                version = base_version,
-                iso_date = iso_date,
-                sha256 = _sha_for("rust-analyzer", base_version, iso_date, exec_triple),
-                rustc_sha256 = _sha_for("rustc", base_version, iso_date, exec_triple),
-                urls = urls,
-            )
-
-    if len(host_repos) != len(rust_versions):
-        fail("Could not find host Cargo repository for {}-{}".format(host_os, host_arch))
-    host_exe_suffix = ".exe" if host_os == "windows" else ""
-
-    for version in rust_versions:
-        version_key = sanitize_version(version)
-        base_version, iso_date = parsed_versions[version]
-        urls = _urls_for_version(base_version, iso_date, rust_redist_archives)
-        host_repo = host_repos[version]
-        rustc_src_repository(
-            name = "rustc_src_{}".format(version_key),
-            version = base_version,
-            iso_date = iso_date,
-            sha256 = new_facts[_archive_path(rustc_src_archive(base_version, iso_date).suburl, urls)],
-            cargo = "@{}//:bin/cargo{}".format(host_repo.cargo, host_exe_suffix),
-            rustc = "@{}//:bin/rustc{}".format(host_repo.rustc, host_exe_suffix),
-            urls = urls,
-        )
 
     if host_cargo_config:
         host_cargo = getattr(host_cargo_config, host_platform, None)
