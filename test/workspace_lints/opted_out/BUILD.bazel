@@ -7,5 +7,8 @@ rust_library(
     crate_name = "opted_out",
     edition = "2024",
     lint_config = crate_data().get("lint_config"),
-    visibility = ["//:__pkg__"],
+    visibility = [
+        "//:__pkg__",
+        "//workspace_lints/opted_in:__pkg__",
+    ],
 )

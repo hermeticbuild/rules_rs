@@ -571,12 +571,13 @@ def workspace_dep_data(
         package_dir = manifest_package_dir(package["manifest_path"], repo_root)
         package_manifest_dir = normalize_path(package["manifest_path"]).removesuffix("/Cargo.toml")
         binaries = {}
+        examples = {}
         shared_libraries = {}
         feature_resolutions = feature_resolutions_by_fq_crate.get(fq_crate(package["name"], package["version"]))
 
         for target in package.get("targets", []):
             kinds = target.get("kind", [])
-            if "cdylib" not in kinds and "bin" not in kinds:
+            if "bin" not in kinds and "cdylib" not in kinds and "example" not in kinds:
                 continue
 
             src_path = target.get("src_path")
@@ -587,7 +588,14 @@ def workspace_dep_data(
             if package_dir and entrypoint.startswith(package_dir + "/"):
                 entrypoint = entrypoint.removeprefix(package_dir + "/")
 
-            if "cdylib" in kinds:
+            if "example" in kinds:
+                examples[target["name"]] = {
+                    "crate_types": target["crate_types"],
+                    "edition": target["edition"],
+                    "required_features": target.get("required-features", []),
+                    "src": entrypoint,
+                }
+            elif "cdylib" in kinds:
                 shared_libraries[target["name"]] = entrypoint
             elif "bin" in kinds:
                 binaries[target["name"]] = entrypoint
@@ -650,6 +658,7 @@ def workspace_dep_data(
             "dev_deps": dev_deps,
             "dev_deps_by_platform": dev_deps_by_platform,
             "edition": package.get("edition", "2015"),
+            "examples": examples,
             "package_name": package["name"],
             "shared_libraries": shared_libraries,
         }

@@ -1,5 +1,7 @@
+load("@rules_rs//rs:rust_binary.bzl", "rust_binary")
 load("@rules_rs//rs:rust_library.bzl", "rust_library")
-load("@workspace_lints//opted_in:data.bzl", "crate_data")
+load("@rules_rust//rust:rust_clippy_test.bzl", "rust_clippy_test")
+load("@workspace_lints//opted_in:data.bzl", "aliases", "all_crate_deps", "crate_data")
 
 rust_library(
     name = "opted_in",
@@ -8,4 +10,38 @@ rust_library(
     edition = "2024",
     lint_config = crate_data().get("lint_config"),
     visibility = ["//:__pkg__"],
+)
+
+_EXAMPLES = crate_data()["examples"]
+
+rust_binary(
+    name = "run",
+    srcs = [_EXAMPLES["run"]["src"]],
+    aliases = aliases(),
+    edition = _EXAMPLES["run"]["edition"],
+    lint_config = crate_data()["lint_config"],
+    deps = [":opted_in"] + all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ),
+)
+
+rust_library(
+    name = "support",
+    srcs = [_EXAMPLES["support"]["src"]],
+    aliases = aliases(),
+    edition = _EXAMPLES["support"]["edition"],
+    lint_config = crate_data()["lint_config"],
+    deps = [":opted_in"] + all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ),
+)
+
+rust_clippy_test(
+    name = "examples_clippy_test",
+    targets = [
+        ":run",
+        ":support",
+    ],
 )

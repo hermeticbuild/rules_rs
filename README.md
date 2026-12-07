@@ -241,6 +241,17 @@ will be removed after March 1, 2027. Set
 `incompatible_no_root_alias_targets = True` on `crate.from_cargo` once
 you have migrated the root aliases in your build.
 
+### Cargo examples
+
+`crate_data()["examples"]` maps Cargo example names to their entrypoint
+(`src`, relative to the Cargo package), `edition`, Cargo `crate_types`,
+and `required_features`. Use the crate types to choose the Bazel Rust
+rule and declare example targets only in feature configurations that
+satisfy the listed requirements. Cargo examples can use the package's
+library and dev dependencies. Add the Bazel library target explicitly
+and use `all_crate_deps(normal = True, normal_dev = True)` for the
+dependencies.
+
 ### Cargo lint configuration
 
 Enable Cargo lint configuration for a dependency closure through its
