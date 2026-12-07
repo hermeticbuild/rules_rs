@@ -372,19 +372,6 @@ def resolve_package_facts(packages, facts_by_fq_crate, *, dep_converter = None, 
         versions_by_name = versions_by_name,
     )
 
-def resolve_cargo_metadata_packages(packages, cargo_metadata, skip_internal_rustc_placeholder_crates = True):
-    metadata_by_fq_crate = {
-        fq_crate(package["name"], package["version"]): package
-        for package in cargo_metadata["packages"]
-    }
-
-    return resolve_package_facts(
-        packages,
-        metadata_by_fq_crate,
-        dep_converter = cargo_metadata_dep_to_dep_dict,
-        skip_internal_rustc_placeholder_crates = skip_internal_rustc_placeholder_crates,
-    )
-
 def _resolve_possible_deps(
         packages,
         resolver_versions_by_name,

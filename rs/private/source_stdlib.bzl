@@ -19,10 +19,9 @@ _source_stdlib_build_transition = transition(
 def _source_stdlib_artifacts_impl(ctx):
     srcs = {}
     for crate in ctx.attr.crates:
-        if CrateInfo in crate:
-            output = crate[CrateInfo].output
-            if output:
-                srcs[output.short_path] = output
+        output = crate[CrateInfo].output
+        if output:
+            srcs[output.short_path] = output
         if DepInfo in crate:
             for output in crate[DepInfo].transitive_crate_outputs.to_list():
                 srcs[output.short_path] = output

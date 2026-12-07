@@ -11,6 +11,7 @@ load(
     "rust_archive_extension",
     "rust_redist_manifest_url",
     "rust_redist_url_templates",
+    "rust_src_archive",
     "rustc_lib_build_file",
     "rustc_src_archive",
 )
@@ -25,6 +26,11 @@ def _rust_tool_archive_names_test_impl(ctx):
     asserts.equals(env, "rustc-1.92.0-x86_64-unknown-linux-gnu", produce_tool_suburl("rustc", linux_triple, "1.92.0", "2026-04-20"))
     asserts.equals(env, "2026-04-20/rustc-nightly-x86_64-unknown-linux-gnu", produce_tool_suburl("rustc", linux_triple, "nightly", "2026-04-20"))
     asserts.equals(env, "2026-04-20/rust-src-beta", produce_tool_suburl("rust-src", None, "beta", "2026-04-20"))
+
+    # rust-analyzer uses rust-src even before the component included vendored crates.
+    analyzer_src = rust_src_archive("nightly", "2026-05-18")
+    asserts.equals(env, "2026-05-18/rust-src-nightly", analyzer_src.suburl)
+    asserts.equals(env, "rust-src-nightly/rust-src/lib/rustlib/src/rust", analyzer_src.strip_prefix)
 
     for version, date, basename, component in [
         ("1.96.1", None, "rustc-1.96.1-src", False),

@@ -258,40 +258,28 @@ bzl_library(
     name = "clippy_repository",
     srcs = ["clippy_repository.bzl"],
     visibility = ["//rs:__subpackages__"],
-    deps = [
-        "//rs/private:rust_repository_utils",
-        "@rules_rust//rust/platform:bzl_lib",
-    ],
+    deps = [":rust_repository_utils"],
 )
 
 bzl_library(
     name = "rustfmt_repository",
     srcs = ["rustfmt_repository.bzl"],
     visibility = ["//rs:__subpackages__"],
-    deps = [
-        "//rs/private:rust_repository_utils",
-        "@rules_rust//rust/platform:bzl_lib",
-    ],
+    deps = [":rust_repository_utils"],
 )
 
 bzl_library(
     name = "rust_analyzer_repository",
     srcs = ["rust_analyzer_repository.bzl"],
     visibility = ["//rs:__subpackages__"],
-    deps = [
-        "//rs/private:rust_repository_utils",
-        "@rules_rust//rust/platform:bzl_lib",
-    ],
+    deps = [":rust_repository_utils"],
 )
 
 bzl_library(
     name = "rust_src_repository",
     srcs = ["rust_src_repository.bzl"],
     visibility = ["//rs:__subpackages__"],
-    deps = [
-        ":rust_repository_utils",
-        "@bazel_tools//tools/build_defs/repo:utils.bzl",
-    ],
+    deps = [":rust_repository_utils"],
 )
 
 bzl_library(
@@ -305,7 +293,6 @@ bzl_library(
         ":toml2json",
         "//rs/platforms:triples",
         "@bazel_skylib//lib:paths",
-        "@bazel_tools//tools/build_defs/repo:utils.bzl",
     ],
 )
 
