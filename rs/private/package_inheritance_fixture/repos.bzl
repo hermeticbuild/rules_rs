@@ -34,14 +34,17 @@ authors.workspace = true
 rust-version.workspace = true
 license-file.workspace = true
 %s
-# These fields are not consumed by rules_rs and must not cause fetch failures.
+""" % (name, "readme = false" if name == "disabled" else "readme.workspace = true")
+        if name == "disabled":
+            # Missing unused fields must not cause fetch failures.
+            package_manifest += """
 categories.workspace = true
 documentation.workspace = true
 exclude.workspace = true
 include.workspace = true
 keywords.workspace = true
 publish.workspace = true
-""" % (name, "readme = false" if name == "disabled" else "readme.workspace = true")
+"""
         if name == "sibling":
             package_manifest += 'workspace = "../workspace"\n'
         if member == workspace:

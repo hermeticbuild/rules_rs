@@ -1,3 +1,4 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//rs:rust_test.bzl", "rust_test")
 
 exports_files([
@@ -17,4 +18,23 @@ rust_test(
         "@inheritance_checkout//same",
         "@inheritance_checkout//sibling",
     ],
+)
+
+sh_test(
+    name = "from_cargo_test",
+    srcs = ["from_cargo_test.sh"],
+    args = [
+        "$(rootpath @inheritance_source//:commit)",
+        "$(rootpath @rules_rust//cargo:current_cargo_toolchain)",
+    ],
+    data = [
+        "//rs:extensions",
+        "@inheritance_source//:commit",
+        "@rules_rust//cargo:current_cargo_toolchain",
+    ],
+    env_inherit = [
+        "PATH",
+        "USE_BAZEL_VERSION",
+    ],
+    local = True,
 )
