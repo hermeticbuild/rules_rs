@@ -77,8 +77,8 @@ def _package_readme(package, package_dir):
                 break
     return readme
 
-def inherit_workspace_package_fields(rctx, cargo_toml, workspace_cargo_toml, workspace_dir, package_dir, source_root = "."):
-    """Return the member manifest and its inherited files mapped to crate-relative paths."""
+def inherit_workspace_package_fields(rctx, cargo_toml, workspace_cargo_toml, workspace_dir, package_dir, source_root = ".", generated_build_files = {}):
+    """Resolve inherited fields and return the original files that need Bazel input labels."""
     files = {}
     workspace_package = workspace_cargo_toml.get("workspace", {}).get("package", {})
     crate_package = dict(cargo_toml["package"])
@@ -111,15 +111,34 @@ def inherit_workspace_package_fields(rctx, cargo_toml, workspace_cargo_toml, wor
             continue
         if not source.exists or source.is_dir:
             fail("workspace.package.%s must name a file: %s" % (field, source))
-        files[source] = crate_package[field]
+        owner = _owning_build_file(root, source, generated_build_files)
+        if owner.exists and owner not in generated_build_files:
+            # A label in this package would evaluate the upstream BUILD file.
+            crate_package[field] = _copy_inherited_file(rctx, package_dir, source, field)
+        else:
+            files[source] = crate_package[field]
     return dict(cargo_toml, package = crate_package), files
 
-def _owning_build_file(root, source):
+def _copy_inherited_file(rctx, package_dir, source, field):
+    stem = "_rules_rs_inherited_" + field.replace("-", "_")
+
+    # readdir includes dangling symlinks. Fold case for case-insensitive filesystems.
+    occupied = {entry.basename.lower(): True for entry in package_dir.readdir()}
+    for index in range(len(occupied) + 1):
+        name = stem if index == 0 else "%s_%s" % (stem, index)
+        if name not in occupied:
+            # A nested file cannot be shadowed by a generated crate target of the same name.
+            copy_path = name + "/" + field
+            rctx.template(package_dir.get_child(copy_path), source, executable = False)
+            return copy_path
+    fail("Could not allocate an inherited file in %s" % package_dir)
+
+def _owning_build_file(root, source, generated_build_files):
     directory = source.dirname
     for _ in range(len(str(directory).split("/")) + 1):
         for filename in ["BUILD.bazel", "BUILD"]:
             build = directory.get_child(filename)
-            if build.exists:
+            if build in generated_build_files or build.exists:
                 return build
         if directory == root:
             return root.get_child("BUILD.bazel")
@@ -132,10 +151,12 @@ def write_inherited_file_inputs(rctx, files_by_build, source_root = "."):
     file_labels = {}
     root = rctx.path(source_root)
     for member_build, files in files_by_build.items():
+        if not files:
+            continue
         labels = []
         for source in files:
             if source not in file_labels:
-                owner = _owning_build_file(root, source)
+                owner = _owning_build_file(root, source, files_by_build)
                 filename = paths.relativize(str(source), str(owner.dirname))
                 package = relative_to_workspace(owner.dirname, rctx.path("."))
                 target = owner.basename + "/workspace_files/" + filename

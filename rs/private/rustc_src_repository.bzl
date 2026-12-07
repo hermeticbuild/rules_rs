@@ -142,6 +142,7 @@ def _cargo_build_values(rctx, bazel_package, workspace_cargo_toml, target_name, 
         rctx.path(paths.join(_SOURCE_ROOT, "library")),
         rctx.path(bazel_package),
         source_root = _SOURCE_ROOT,
+        generated_build_files = files_by_build,
     )
     if files:
         files_by_build[rctx.path(paths.join(bazel_package, "BUILD.bazel"))] = files
@@ -324,6 +325,12 @@ def _generate_source_stdlib_build_files(rctx, root_build, files_by_build):
     )
 
     crate_packages = set()
+
+    # Ownership must include packages whose BUILD files will be written later.
+    generated_packages = [_SOURCE_ROOT] + dep_data_by_package.keys() + [p["bazel_package"] for p in source_packages]
+    generated_packages.extend([paths.join(_SOURCE_ROOT, directory) for directory in _SOURCE_PACKAGE_DIRS.values()])
+    for directory in generated_packages:
+        files_by_build[rctx.path(paths.join(directory, "BUILD.bazel"))] = {}
 
     def write_crate(package, bazel_package, crate_attr):
         name = package["name"]

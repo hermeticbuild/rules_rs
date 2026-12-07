@@ -6,11 +6,18 @@ load(":repository_utils.bzl", "cargo_build_file_values", "inherit_workspace_pack
 def _render_label_list(labels):
     return ",\n        ".join(['"%s"' % label for label in sorted(labels)])
 
-def _render_build_file(rctx, dest, additive_build_file_content, gen_binaries, workspace_cargo_toml, workspace_dir):
+def _render_build_file(rctx, dest, additive_build_file_content, gen_binaries, workspace_cargo_toml, workspace_dir, generated_build_files):
     package_path = rctx.path(dest).dirname
     cargo_toml_path = package_path.get_child("Cargo.toml")
     cargo_toml = toml.decode_file(rctx, cargo_toml_path)
-    cargo_toml, files = inherit_workspace_package_fields(rctx, cargo_toml, workspace_cargo_toml, workspace_dir, package_path)
+    cargo_toml, files = inherit_workspace_package_fields(
+        rctx,
+        cargo_toml,
+        workspace_cargo_toml,
+        workspace_dir,
+        package_path,
+        generated_build_files = generated_build_files,
+    )
     package = cargo_toml["package"]
 
     cargo = cargo_build_file_values(
@@ -93,15 +100,21 @@ def _git_cargo_workspace_repository_impl(rctx):
     rctx.delete(rctx.path(".git"))
 
     workspace_manifests = {}
-    files_by_build = {}
+    files_by_build = {rctx.path(dest): {} for dest in rctx.attr.build_files}
     for dest, inline_content in rctx.attr.build_files.items():
         workspace_path = rctx.attr.workspace_cargo_tomls.get(dest, rctx.attr.workspace_cargo_toml)
         if workspace_path not in workspace_manifests:
             workspace_manifests[workspace_path] = toml.decode_file(rctx, workspace_path)
         content = additive_build_file_contents.get(dest, "") + inline_content
-        files = _render_build_file(rctx, dest, content, rctx.attr.gen_binaries.get(dest, []), workspace_manifests[workspace_path], rctx.path(workspace_path).dirname)
-        if files:
-            files_by_build[rctx.path(dest)] = files
+        files_by_build[rctx.path(dest)] = _render_build_file(
+            rctx,
+            dest,
+            content,
+            rctx.attr.gen_binaries.get(dest, []),
+            workspace_manifests[workspace_path],
+            rctx.path(workspace_path).dirname,
+            generated_build_files = files_by_build,
+        )
     write_inherited_file_inputs(rctx, files_by_build)
 
     return rctx.repo_metadata(reproducible = True)
