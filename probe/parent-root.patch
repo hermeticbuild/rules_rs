@@ -1,0 +1,16 @@
+--- a/cargo/private/cargo_build_script.bzl
++++ b/cargo/private/cargo_build_script.bzl
+@@ -526,11 +526,11 @@
+         data_runfiles = ctx.attr.data_runfiles,
+         retain_list = ctx.attr._cargo_manifest_dir_filename_suffixes_to_retain[BuildSettingInfo].value,
+         workspace_name = runfiles_workspace_name,
+-        manifest_rlocation_prefix = _manifest_rlocation_prefix(workspace_name, "" if preserve_workspace_layout else ctx.label.package),
++        manifest_rlocation_prefix = _manifest_rlocation_prefix(workspace_name, paths.dirname(ctx.label.package) if preserve_workspace_layout else ctx.label.package),
+     )
+     manifest_dir = paths.join(runfiles_dir.path, _CARGO_MANIFEST_DIR)
+     if preserve_workspace_layout and ctx.label.package:
+-        manifest_dir = paths.join(manifest_dir, ctx.label.package)
++        manifest_dir = paths.join(manifest_dir, paths.basename(ctx.label.package))
+ 
+     pkg_name = ctx.attr.pkg_name
+     if pkg_name == "":
