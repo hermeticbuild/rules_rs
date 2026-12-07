@@ -30,6 +30,7 @@ rust_bindgen(
         "/DOVERRIDE=2",
         "/UREMOVE_ME",
     ],
+    formatter = "prettyplease",
     header = "header.h",
     tags = ["manual"],
 )

@@ -125,6 +125,7 @@ def bindgen_action_tests(name):
         name = "clang_cl_action_test",
         target_under_test = "bindings_clang_cl",
         expected = [
+            "--formatter=prettyplease",
             "--driver-mode=cl",
             "--target=x86_64-pc-windows-msvc",
             "/imsvc",
@@ -146,13 +147,13 @@ def bindgen_action_tests(name):
             "/DREMOVE_ME=1",
             "/UREMOVE_ME",
         ],
-        unexpected = ["/validation-only", "-idirafter", "-isystem", "-DFROM_CC_INFO", "PRIVATE"],
+        unexpected = ["--formatter=none", "/validation-only", "-idirafter", "-isystem", "-DFROM_CC_INFO", "PRIVATE"],
         ordered_pairs = {"/DOVERRIDE=1": "/DOVERRIDE=2", "/DREMOVE_ME=1": "/UREMOVE_ME"},
     )
     _clang_test(
         name = "clang_action_test",
         target_under_test = "bindings",
-        expected = ["--target=aarch64-linux-gnu", "-isystem", "declared-sdk", "-std=c++20", "-x", "c++", "-DFROM_CC_INFO=1", "-DTRANSITIVE=1", "-DOVERRIDE=1", "-DOVERRIDE=2", "-DREMOVE_ME=1", "-UREMOVE_ME"],
+        expected = ["--formatter=none", "--target=aarch64-linux-gnu", "-isystem", "declared-sdk", "-std=c++20", "-x", "c++", "-DFROM_CC_INFO=1", "-DTRANSITIVE=1", "-DOVERRIDE=1", "-DOVERRIDE=2", "-DREMOVE_ME=1", "-UREMOVE_ME"],
         unexpected = ["--driver-mode=cl", "/clang:", "/imsvc", "/validation-only", "PRIVATE"],
         ordered_pairs = {"-DOVERRIDE=1": "-DOVERRIDE=2", "-DREMOVE_ME=1": "-UREMOVE_ME"},
     )

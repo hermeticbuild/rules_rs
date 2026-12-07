@@ -116,7 +116,7 @@ def _rust_bindgen_impl(ctx):
     output = ctx.outputs.out
     args = ctx.actions.args()
     args.add("--no-include-path-detection")
-    args.add("--formatter=none")
+    args.add("--formatter=" + ctx.attr.formatter)
     args.add_all(ctx.attr.bindgen_flags)
     args.add(header)
     args.add("--output", output)
@@ -149,6 +149,11 @@ rust_bindgen = rule(
         ),
         "clang_flags": attr.string_list(
             doc = "Additional Clang arguments used to parse the header. For clang-cl toolchains, use clang-cl argument syntax (including /clang: for GNU-only options).",
+        ),
+        "formatter": attr.string(
+            default = "none",
+            doc = "Set to `prettyplease` to format generated Rust bindings without running rustfmt.",
+            values = ["none", "prettyplease"],
         ),
         "header": attr.label(
             doc = "Header to generate bindings for.",
