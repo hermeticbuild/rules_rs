@@ -1,3 +1,4 @@
+load("@bazel_skylib//lib:paths.bzl", "paths")
 load(":cargo_toml_utils.bzl", "cargo_toml_is_proc_macro")
 load(":select_utils.bzl", "compute_select", "platform_label")
 load(":semver.bzl", "parse_full_version")
@@ -77,7 +78,7 @@ def _package_readme(package, package_dir):
                 break
     return readme
 
-def inherit_workspace_package_fields(rctx, cargo_toml, workspace_cargo_toml, workspace_dir, package_dir):
+def inherit_workspace_package_fields(rctx, cargo_toml, workspace_cargo_toml, workspace_dir, package_dir, source_root = "."):
     """Inherit consumed package fields and materialize inherited files beside the crate."""
     workspace_package = workspace_cargo_toml.get("workspace", {}).get("package", {})
     crate_package = dict(cargo_toml["package"])
@@ -99,6 +100,9 @@ def inherit_workspace_package_fields(rctx, cargo_toml, workspace_cargo_toml, wor
             source = workspace_dir.get_child(inherited)
             if not source.exists or source.is_dir:
                 fail("workspace.package.%s must name a file: %s" % (field, source))
+            source = source.realpath
+            if not paths.starts_with(str(source), str(rctx.path(source_root).realpath)):
+                fail("workspace.package.%s resolves outside the source checkout: %s" % (field, inherited))
 
             # The original can be outside the member's Bazel package. A real copy
             # keeps it in compile_data and build-script inputs under sandboxing.
