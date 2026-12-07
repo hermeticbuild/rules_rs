@@ -10,7 +10,7 @@ foreach ($layout in 'compact','workspace') {
     bazel --ignore_all_rc_files --output_base=C:/b --windows_enable_symlinks build `
         "--override_repository=+rules_rust+rules_rust=$runner" `
         --host_platform=//rs/platforms:x86_64-pc-windows-msvc --platforms=//rs/platforms:x86_64-pc-windows-msvc `
-        --spawn_strategy=local --action_env=PROBE_CL --action_env=PATH --lockfile_mode=off `
+        --spawn_strategy=local --action_env=PROBE_CL --action_env=PATH `
         --verbose_failures "--define=layout=$layout" "//${member}:probe"
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     Get-Content "bazel-bin/$member/probe.out_dir/layout.txt"
