@@ -22,3 +22,6 @@ common:remote --host_action_env=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/u
 common:remote --platforms=//:rbe
 common:remote --remote_executor=grpcs://remote.buildbuddy.io
 common:remote --shell_executable=/bin/bash
+
+# Keep the integration workspace's direct dependencies aligned with resolution.
+common:ci --check_direct_dependencies=error
