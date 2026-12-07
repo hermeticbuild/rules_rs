@@ -1,8 +1,10 @@
 load("@bazel_tools//tools/build_defs/repo:utils.bzl", "get_auth")
-load("@rules_rust//rust/platform:triple_mappings.bzl", "system_to_dylib_ext")
+load("@rules_rust//rust/platform:triple.bzl", _parse_triple = "triple")
+load("@rules_rust//rust/platform:triple_mappings.bzl", "system_to_binary_ext", "system_to_dylib_ext")
 
 DEFAULT_STATIC_RUST_URL_TEMPLATES = ["https://static.rust-lang.org/dist/{}.tar.xz"]
 RUST_REDIST_RELEASE_URL_TEMPLATE = "https://github.com/hermeticbuild/rust-redist/releases/download/{}/"
+_RUST_ARCHIVE_EXTENSIONS = (".tar.gz", ".tar.xz", ".tar.zst")
 
 _rustc_lib_build_file_tmpl = """\
 filegroup(
@@ -43,6 +45,13 @@ def produce_tool_suburl(tool_name, target_triple, version, iso_date = None):
         return iso_date + "/" + tool_path
     return tool_path
 
+def rust_src_archive(version, iso_date):
+    """Return the rust-src component used by rust-analyzer on every Rust version."""
+    return struct(
+        suburl = produce_tool_suburl("rust-src", None, version, iso_date),
+        strip_prefix = "rust-src-{}/rust-src/lib/rustlib/src/rust".format(version),
+    )
+
 def rustc_src_archive(version, iso_date):
     """Return the archive and strip prefix for building Rust's standard library."""
 
@@ -56,15 +65,22 @@ def rustc_src_archive(version, iso_date):
         vendored = tuple([int(part) for part in core.split(".")]) >= (1, 97, 0)
 
     if vendored:
-        return struct(
-            suburl = produce_tool_suburl("rust-src", None, version, iso_date),
-            strip_prefix = "rust-src-{}/rust-src/lib/rustlib/src/rust".format(version),
-        )
+        return rust_src_archive(version, iso_date)
 
     path = "rustc-{}-src".format(version)
     return struct(
         suburl = iso_date + "/" + path if version in ("beta", "nightly") else path,
         strip_prefix = path,
+    )
+
+def download_rust_src(rctx, archive, output):
+    urls = [url.format(archive.suburl) for url in rctx.attr.urls]
+    rctx.download_and_extract(
+        urls,
+        output = output,
+        sha256 = rctx.attr.sha256,
+        auth = get_auth(rctx, urls),
+        strip_prefix = archive.strip_prefix,
     )
 
 def includes_rust_analyzer_proc_macro_srv(version, iso_date):
@@ -97,13 +113,9 @@ def rust_redist_url_templates(version):
 
 def rust_archive_extension(urls):
     url = urls[0] if urls else ""
-    if url.endswith(".tar.gz"):
-        return ".tar.gz"
-    if url.endswith(".tar.xz"):
-        return ".tar.xz"
-    if url.endswith(".tar.zst"):
-        return ".tar.zst"
-    return ""
+    if not url.endswith(_RUST_ARCHIVE_EXTENSIONS):
+        return ""
+    return url[url.rfind(".tar."):]
 
 def rust_tool_archive(rctx, tool, dir, triple, sha256 = None):
     tool_suburl = produce_tool_suburl(tool, triple, rctx.attr.version, rctx.attr.iso_date)
@@ -126,10 +138,40 @@ def download_and_extract(rctx, tool, dir, triple, sha256 = None):
         strip_prefix = archive.strip_prefix,
     )
 
-RUST_REPOSITORY_COMMON_ATTR = {
-    "triple": attr.string(mandatory = True),
+def install_rust_preview(rctx, tool, build_file_template):
+    """Install a preview tool and the rustc libraries it links against.
+
+    Args:
+      rctx: Repository context.
+      tool: Rust distribution component name without the -preview suffix.
+      build_file_template: BUILD file with binary_ext and rustc_lib placeholders.
+
+    Returns:
+      Repository metadata for the installed tool.
+    """
+    exec_triple = _parse_triple(rctx.attr.triple)
+    download_and_extract(rctx, tool, tool + "-preview", exec_triple)
+    download_and_extract(rctx, "rustc", "rustc", exec_triple, sha256 = rctx.attr.rustc_sha256)
+    rctx.file(
+        "BUILD.bazel",
+        build_file_template.format(
+            binary_ext = system_to_binary_ext(exec_triple.system),
+            rustc_lib = rustc_lib_build_file(exec_triple),
+        ),
+    )
+    return rctx.repo_metadata(reproducible = True)
+
+RUST_SRC_REPOSITORY_ATTR = {
     "version": attr.string(mandatory = True),
     "iso_date": attr.string(),
     "sha256": attr.string(mandatory = True),
     "urls": attr.string_list(default = DEFAULT_STATIC_RUST_URL_TEMPLATES),
+}
+
+RUST_REPOSITORY_COMMON_ATTR = RUST_SRC_REPOSITORY_ATTR | {
+    "triple": attr.string(mandatory = True),
+}
+
+RUST_PREVIEW_REPOSITORY_ATTR = RUST_REPOSITORY_COMMON_ATTR | {
+    "rustc_sha256": attr.string(mandatory = True),
 }

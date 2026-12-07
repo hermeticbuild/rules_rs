@@ -74,28 +74,25 @@ _LINUX_ZLIB = {
     ),
 }
 
-def _extract_deb_payload(rctx, urls, sha256, output, strip_prefix):
+def _add_linux_zlib(rctx, exec_triple):
+    if exec_triple.system != "linux":
+        return
+
+    zlib = _LINUX_ZLIB[exec_triple.arch]
     deb_dir = ".zlib_deb"
     rctx.download_and_extract(
-        url = urls,
-        sha256 = sha256,
+        url = zlib.urls,
+        sha256 = zlib.sha256,
         output = deb_dir,
         type = ".deb",
     )
 
     data_archive = deb_dir + "/data.tar.zst"
     if not rctx.path(data_archive).exists:
-        fail("expected data.tar.zst in %s" % urls)
+        fail("expected data.tar.zst in %s" % zlib.urls)
 
-    rctx.extract(data_archive, output = output, stripPrefix = strip_prefix)
+    rctx.extract(data_archive, output = "lib", stripPrefix = zlib.libdir)
     rctx.delete(deb_dir)
-
-def _add_linux_zlib(rctx, exec_triple):
-    if exec_triple.system != "linux":
-        return
-
-    zlib = _LINUX_ZLIB[exec_triple.arch]
-    _extract_deb_payload(rctx, zlib.urls, zlib.sha256, "lib", zlib.libdir)
 
 def _symlink_rust_objcopy_shared_libraries(rctx, exec_triple):
     top_level_lib = rctx.path("lib")

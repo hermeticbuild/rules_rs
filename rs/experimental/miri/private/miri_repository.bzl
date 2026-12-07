@@ -1,6 +1,6 @@
 load("@rules_rust//rust/platform:triple.bzl", "triple")
-load("@rules_rust//rust/platform:triple_mappings.bzl", "system_to_binary_ext", "system_to_dylib_ext")
-load("//rs/private:rust_repository_utils.bzl", "RUST_REPOSITORY_COMMON_ATTR", "rust_tool_archive")
+load("@rules_rust//rust/platform:triple_mappings.bzl", "system_to_binary_ext")
+load("//rs/private:rust_repository_utils.bzl", "RUST_PREVIEW_REPOSITORY_ATTR", "rust_tool_archive", "rustc_lib_build_file")
 
 _BUILD_FOR_MIRI_TEMPLATE = """\
 filegroup(
@@ -9,21 +9,7 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-filegroup(
-    name = "rustc_lib",
-    srcs = glob(
-        [
-            "bin/*{dylib_ext}",
-            "lib/*{dylib_ext}*",
-            "lib/rustlib/{target_triple}/codegen-backends/*{dylib_ext}",
-            "lib/rustlib/{target_triple}/lib/*{dylib_ext}*",
-            "lib/rustlib/{target_triple}/lib/*.rmeta",
-        ],
-        allow_empty = True,
-    ),
-    visibility = ["//visibility:public"],
-)
-"""
+{rustc_lib}"""
 
 def _miri_repository_impl(rctx):
     exec_triple = triple(rctx.attr.triple)
@@ -39,8 +25,7 @@ def _miri_repository_impl(rctx):
         "BUILD.bazel",
         _BUILD_FOR_MIRI_TEMPLATE.format(
             binary_ext = system_to_binary_ext(exec_triple.system),
-            dylib_ext = system_to_dylib_ext(exec_triple.system),
-            target_triple = exec_triple.str,
+            rustc_lib = rustc_lib_build_file(exec_triple),
         ),
     )
 
@@ -48,7 +33,5 @@ def _miri_repository_impl(rctx):
 
 miri_repository = repository_rule(
     implementation = _miri_repository_impl,
-    attrs = {
-        "rustc_sha256": attr.string(mandatory = True),
-    } | RUST_REPOSITORY_COMMON_ATTR,
+    attrs = RUST_PREVIEW_REPOSITORY_ATTR,
 )
