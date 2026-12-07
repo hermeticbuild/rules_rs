@@ -63,6 +63,7 @@ def _match_target(target, platforms):
 def new_feature_resolutions(package_index, possible_deps, possible_features):
     return struct(
         feature_seeds = [],
+        dev_deps = {},
         features_enabled = {},
         build_deps = {},
         deps = {},
@@ -200,13 +201,13 @@ def cargo_toml_fact(cargo_toml_json, workspace_cargo_toml_json = None, strip_pre
         strip_prefix = strip_prefix,
     )
 
-def prepare_possible_deps(dependencies, converter = None, skip_internal_rustc_placeholder_crates = True):
+def prepare_possible_deps(dependencies, converter = None, skip_internal_rustc_placeholder_crates = True, include_dev = False):
     possible_deps = []
 
     for dep in dependencies:
         dep = converter(dep) if converter else dict(dep)
 
-        if dep.get("kind") == "dev":
+        if dep.get("kind") == "dev" and not include_dev:
             continue
 
         if skip_internal_rustc_placeholder_crates and _dep_package_name(dep) in _INTERNAL_RUSTC_PLACEHOLDER_CRATES:
@@ -377,7 +378,8 @@ def _resolve_possible_deps(
         resolver_versions_by_name,
         feature_resolutions_by_fq_crate,
         platforms,
-        dep_label_prefix):
+        dep_label_prefix,
+        member_labels):
     for package in packages:
         name = package["name"]
         locked = locked_dependency_versions(package)
@@ -396,7 +398,10 @@ def _resolve_possible_deps(
             resolution = feature_resolutions_by_fq_crate.get(dep_fq)
             if resolution == None:
                 fail("Resolved %s dependency %s but no crate metadata was available" % (name, dep_fq))
-            dep["bazel_target"] = "%s%s" % (dep_label_prefix, dep_fq)
+            member_label = member_labels.get(dep_package)
+            dep["bazel_target"] = member_label or dep_label_prefix + dep_fq
+            if member_label:
+                dep["alias"] = dep["name"].replace("-", "_")
             dep["package_index"] = resolution.package_index
 
             info = _match_target(dep.get("target"), platforms)
@@ -419,7 +424,9 @@ def resolve_cargo_workspace_members(
         validate_lockfile = True,
         debug = False,
         dep_label_prefix = "//",
-        skip_internal_rustc_placeholder_crates = True):
+        skip_internal_rustc_placeholder_crates = True,
+        root_features = None,
+        workspace_member_labels = {}):
     platform_triples = platforms.bits.keys()
 
     feature_resolutions_by_fq_crate = package_resolution.feature_resolutions_by_fq_crate
@@ -427,6 +434,7 @@ def resolve_cargo_workspace_members(
     workspace_member_keys = _workspace_member_keys(cargo_metadata)
     workspace_members_by_key = {(package["name"], package["version"]): package for package in workspace_members}
     resolver_packages = packages[:]
+    root_indexes = {}
     for package in cargo_metadata["packages"]:
         name = package["name"]
         version = package["version"]
@@ -439,6 +447,7 @@ def resolve_cargo_workspace_members(
         possible_deps = prepare_possible_deps(
             package.get("dependencies", []),
             converter = cargo_metadata_dep_to_dep_dict,
+            include_dev = root_features != None and name in root_features,
             skip_internal_rustc_placeholder_crates = skip_internal_rustc_placeholder_crates,
         )
 
@@ -451,10 +460,23 @@ def resolve_cargo_workspace_members(
         }
 
         feature_resolutions = new_feature_resolutions(package_index, possible_deps, possible_features)
+        if root_features != None and name in root_features:
+            features = root_features[name]
+            for feature in features:
+                if feature not in possible_features:
+                    fail("Unknown feature %r on workspace member %r" % (feature, name))
+            feature_resolutions.feature_seeds.append((features, platforms.all_mask))
+            root_indexes[name] = package_index
+
         resolver_package["feature_resolutions"] = feature_resolutions
         feature_resolutions_by_fq_crate[fq_crate(name, version)] = feature_resolutions
 
         resolver_packages.append(resolver_package)
+
+    if root_features != None:
+        for name in root_features:
+            if name not in root_indexes:
+                fail("Unknown Cargo workspace member %r" % name)
 
     _resolve_possible_deps(
         resolver_packages,
@@ -462,6 +484,7 @@ def resolve_cargo_workspace_members(
         feature_resolutions_by_fq_crate,
         platforms,
         dep_label_prefix,
+        workspace_member_labels,
     )
 
     workspace_versions = {p["name"]: locked_dependency_versions(p, resolver_versions_by_name) for p in workspace_members}
@@ -470,7 +493,7 @@ def resolve_cargo_workspace_members(
 
     for package in cargo_metadata["packages"]:
         package_feature_resolutions = feature_resolutions_by_fq_crate[fq_crate(package["name"], package["version"])]
-        if "default" in package.get("features", {}):
+        if root_features == None and "default" in package.get("features", {}):
             package_feature_resolutions.feature_seeds.append((["default"], platforms.all_mask))
 
         locked = workspace_versions.get(package["name"], {})
@@ -506,8 +529,9 @@ def resolve_cargo_workspace_members(
                 fail("Resolved %s dependency %s but no crate metadata was available" % (package["name"], dep_fq))
 
             match = _match_target(dep.get("target"), platforms)
-            resolution.feature_seeds.append((features, match.mask))
-            if materialize_workspace_members or not is_first_party_dep:
+            if root_features == None:
+                resolution.feature_seeds.append((features, match.mask))
+            if root_features == None and (materialize_workspace_members or not is_first_party_dep):
                 dep["bazel_target"] = "%s%s" % (dep_label_prefix, dep_fq)
                 default_workspace_dep_by_name[dep_name] = max(default_workspace_dep_by_name.get(dep_name, ""), dep_fq)
                 for triple in match.matches:
@@ -530,7 +554,21 @@ def resolve_cargo_workspace_members(
                     if triple in platforms.bits:
                         seeds.append((features, platforms.bits[triple]))
 
-    resolve(ctx, resolver_packages, platforms, debug)
+    resolve(ctx, resolver_packages, platforms, debug, roots = root_indexes.values() if root_features != None else None)
+
+    if root_features != None:
+        unresolved_members = {
+            dep_label_prefix + fq_crate(package["name"], package["version"]): package["name"]
+            for package in cargo_metadata["packages"]
+            if package["name"] not in workspace_member_labels
+        }
+        for package in resolver_packages:
+            resolution = package["feature_resolutions"]
+            for deps_by_platform in [resolution.deps, resolution.build_deps, resolution.dev_deps]:
+                for deps in deps_by_platform.values():
+                    for dep in deps:
+                        if dep in unresolved_members:
+                            fail("Set workspace_member_labels[%r] to the target built with this closure's features" % unresolved_members[dep])
 
     for package in packages:
         feature_resolutions = package["feature_resolutions"]
@@ -559,7 +597,8 @@ def workspace_dep_data(
         repo_root,
         workspace_package,
         use_legacy_rules_rust_platforms,
-        lint_configs = {}):
+        lint_configs = {},
+        scoped = False):
     platform_triples = platforms.bits.keys()
     dep_data = {}
     for package in cargo_metadata["packages"]:
@@ -592,7 +631,14 @@ def workspace_dep_data(
             elif "bin" in kinds:
                 binaries[target["name"]] = entrypoint
 
-        for dep in package["dependencies"]:
+        if scoped:
+            aliases.update(feature_resolutions.aliases)
+            for triple in platform_triples:
+                deps[triple].update(feature_resolutions.deps[triple])
+                build_deps[triple].update(feature_resolutions.build_deps[triple])
+                dev_deps[triple].update(feature_resolutions.dev_deps[triple])
+
+        for dep in ([] if scoped else package["dependencies"]):
             bazel_target = dep.get("bazel_target")
             dep_path = dep.get("path")
             if not bazel_target:
