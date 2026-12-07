@@ -43,6 +43,30 @@ def produce_tool_suburl(tool_name, target_triple, version, iso_date = None):
         return iso_date + "/" + tool_path
     return tool_path
 
+def rustc_src_archive(version, iso_date):
+    """Return the archive and strip prefix for building Rust's standard library."""
+
+    # rust-lang/rust#156196 added vendored dependencies to the rust-src component.
+    if version == "nightly":
+        vendored = iso_date >= "2026-05-19"
+    elif version == "beta":
+        vendored = iso_date >= "2026-05-26"
+    else:
+        core = version.partition("+")[0].partition("-")[0]
+        vendored = tuple([int(part) for part in core.split(".")]) >= (1, 97, 0)
+
+    if vendored:
+        return struct(
+            suburl = produce_tool_suburl("rust-src", None, version, iso_date),
+            strip_prefix = "rust-src-{}/rust-src/lib/rustlib/src/rust".format(version),
+        )
+
+    path = "rustc-{}-src".format(version)
+    return struct(
+        suburl = iso_date + "/" + path if version in ("beta", "nightly") else path,
+        strip_prefix = path,
+    )
+
 def includes_rust_analyzer_proc_macro_srv(version, iso_date):
     if version == "nightly":
         if iso_date == None:

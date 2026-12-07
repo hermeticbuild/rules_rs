@@ -15,11 +15,10 @@ load(
     "workspace_dep_data",
 )
 load("//rs/private:repository_utils.bzl", "cargo_build_file_values", "inherit_workspace_package_fields", "render_rust_crate_call")
-load("//rs/private:rust_repository_utils.bzl", "DEFAULT_STATIC_RUST_URL_TEMPLATES")
+load("//rs/private:rust_repository_utils.bzl", "DEFAULT_STATIC_RUST_URL_TEMPLATES", "rustc_src_archive")
 
 _SOURCE_ROOT = "src"
 _CRATES_IO_INDEX = "registry+https://github.com/rust-lang/crates.io-index"
-_VENDOR_ROOT = "vendor"
 
 _SOURCE_PACKAGE_DIRS = {
     "backtrace": "library/backtrace",
@@ -43,13 +42,6 @@ _EXTRA_COMPILE_DATA = {
         "library/core",
     ],
 }
-
-def _rustc_src_tool_path(version):
-    return "rustc-{}-src".format(version)
-
-def _rustc_src_tool_suburl(version, iso_date = None):
-    path = _rustc_src_tool_path(version)
-    return iso_date + "/" + path if (iso_date and version in ("beta", "nightly")) else path
 
 def _srcs_filegroup(srcs = 'glob(["**/*"])'):
     return """\
@@ -187,22 +179,16 @@ def _render_source_crate_build_file(rctx, source_root, bazel_package, workspace_
     cargo = _cargo_build_values(rctx, bazel_package, workspace_cargo_toml, target_name)
     return _render_crate_build_file(source_root, crate_attr, cargo.values, cargo.bazel_metadata)
 
-def _source_crate_package(source_root, package):
-    source = package.get("source")
-    name = package["name"]
-    version = package["version"]
-    if source == _CRATES_IO_INDEX:
-        return _source_package(source_root, paths.join(_VENDOR_ROOT, fq_crate(name, version)))
-    path_source_prefix = "path+source_stdlib/"
-    if source and source.startswith(path_source_prefix):
-        return _source_package(source_root, source.removeprefix(path_source_prefix))
-    if source:
-        fail("Unsupported rustc-src registry source %s for %s %s" % (source, name, version))
-    fail("Unknown rustc-src source %s for %s %s" % (source, name, version))
+def _source_manifest_dir(package, workspace_root):
+    manifest_path = package["manifest_path"]
+    package_dir = manifest_package_dir(manifest_path, workspace_root)
+    if not package_dir.startswith(("library/", "vendor/")) or ".." in package_dir.split("/"):
+        fail("rustc-src package manifest is outside library/ and vendor/: %s" % manifest_path)
+    return package_dir
 
 def _prune_rustc_src(rctx, source_root):
     for path in rctx.path(source_root).readdir():
-        if path.basename not in ["library", _VENDOR_ROOT]:
+        if path.basename not in ["library", "vendor"]:
             rctx.delete(path)
 
 def _workspace_cargo_metadata(cargo_metadata):
@@ -217,15 +203,15 @@ def _workspace_cargo_metadata(cargo_metadata):
     }
 
 def _rustc_src_repository_impl(rctx):
-    tool_suburl = _rustc_src_tool_suburl(rctx.attr.version, rctx.attr.iso_date)
-    urls = [url.format(tool_suburl) for url in rctx.attr.urls]
+    archive = rustc_src_archive(rctx.attr.version, rctx.attr.iso_date)
+    urls = [url.format(archive.suburl) for url in rctx.attr.urls]
 
     rctx.download_and_extract(
         urls,
         output = _SOURCE_ROOT,
         sha256 = rctx.attr.sha256,
         auth = get_auth(rctx, urls),
-        strip_prefix = _rustc_src_tool_path(rctx.attr.version),
+        strip_prefix = archive.strip_prefix,
     )
 
     root_build = [
@@ -253,7 +239,7 @@ source_stdlib(
     ]
     rustc_srcs = _generate_source_stdlib_build_files(rctx, _SOURCE_ROOT, root_build)
     root_build.extend([
-        _srcs_filegroup('glob(["library/**"]) + %s' % repr(rustc_srcs)),
+        _srcs_filegroup('glob(["library/**"], exclude = ["library/vendor/**"]) + %s' % repr(rustc_srcs)),
         _rustc_srcs_filegroup(),
     ])
     rctx.file(paths.join(_SOURCE_ROOT, "BUILD.bazel"), "\n".join(root_build))
@@ -275,6 +261,10 @@ def _generate_source_stdlib_build_files(rctx, source_root, root_build):
         fail(result.stdout + "\n" + result.stderr)
 
     cargo_metadata = json.decode(result.stdout)
+    metadata_by_crate = {
+        fq_crate(package["name"], package["version"]): package
+        for package in cargo_metadata["packages"]
+    }
     workspace_cargo_metadata = _workspace_cargo_metadata(cargo_metadata)
     workspace_root = normalize_path(rctx.path(source_root))
     workspace_cargo_toml = toml.decode_file(rctx, paths.join(source_root, "library/Cargo.toml"))
@@ -289,7 +279,12 @@ def _generate_source_stdlib_build_files(rctx, source_root, root_build):
     )
     source_packages = lockfile_package_info.packages
     for package in source_packages:
-        package["bazel_package"] = _source_crate_package(source_root, package)
+        fq = fq_crate(package["name"], package["version"])
+        source = package["source"]
+        if source != _CRATES_IO_INDEX and not source.startswith("path+source_stdlib/"):
+            fail("Unsupported rustc-src dependency source %s for %s" % (source, fq))
+        package_dir = _source_manifest_dir(metadata_by_crate[fq], workspace_root)
+        package["bazel_package"] = _source_package(source_root, package_dir)
     package_metadata_info = resolve_cargo_metadata_packages(
         source_packages,
         cargo_metadata,
@@ -332,7 +327,7 @@ def _generate_source_stdlib_build_files(rctx, source_root, root_build):
         name = package["name"]
         version = package["version"]
         fq = fq_crate(name, version)
-        package_dir = manifest_package_dir(package["manifest_path"], workspace_root)
+        package_dir = _source_manifest_dir(package, workspace_root)
         bazel_package = _source_package(source_root, package_dir)
         dep_data = dep_data_by_package.get(bazel_package)
         if not dep_data:
