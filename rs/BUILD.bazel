@@ -65,6 +65,16 @@ bzl_library(
     srcs = ["extensions.bzl"],
     visibility = ["//visibility:public"],
     deps = [
+        # Generated repositories load these files, so tests of the extension depend on them.
+        ":cargo_build_script",
+        ":rust_binary",
+        ":rust_library",
+        ":rust_proc_macro",
+        "//rs/private:all_crate_deps",
+        "//rs/private:cargo_examples",
+        "//rs/private:cargo_lints",
+        "//rs/private:rust_crate",
+        # The extension itself loads the rest.
         "//rs/private:annotations",
         "//rs/private:cargo_credentials",
         "//rs/private:cargo_workspace_graph",
