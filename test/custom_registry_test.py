@@ -229,6 +229,7 @@ class CustomRegistryTest(unittest.TestCase):
                     cargo_lock = "//:Cargo.lock",
                     cargo_toml = "//:Cargo.toml",
                     incompatible_no_root_alias_targets = True,
+                    incompatible_no_root_crate_data = True,
                     platform_triples = ["x86_64-unknown-linux-gnu"],
                 )
                 use_repo(crate, "{hub_name}")
