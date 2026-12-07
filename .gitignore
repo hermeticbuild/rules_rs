@@ -1,4 +1,5 @@
 bazel-*
+execution_log.binpb.zst
 .bazelrc.user
 .idea/
 .ijwb/

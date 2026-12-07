@@ -14,10 +14,6 @@ concurrency:
   # See https://docs.github.com/en/actions/using-jobs/using-concurrency and https://docs.github.com/en/actions/learn-github-actions/contexts for more info.
   group: concurrency-group::${{ github.workflow }}::${{ github.event.pull_request.number > 0 && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}${{ github.ref_name == 'main' && format('::{0}', github.run_id) || ''}}
   cancel-in-progress: ${{ github.ref_name != 'main' }}
-env:
-  # hermeticbuild/hermetic-llvm already publishes this BuildBuddy key, so fork
-  # pull requests can use remote execution without repository secrets.
-  BUILDBUDDY_API_KEY: 4jtaxdhxtyu4ylxdEwI7
 jobs:
   test:
     strategy:
@@ -45,26 +41,6 @@ jobs:
           git config --global --add url."https://github.com/".insteadOf "ssh://git@github.com/"
           git config --global --add url."https://github.com/".insteadOf "git@github.com:"
 
-      # Cache build and external artifacts so that the next ci build is incremental.
-      # Because github action caches cannot be updated after a build, we need to
-      # store the contents of each build in a unique cache key, then fall back to loading
-      # it on the next ci run. We use hashFiles(...) in the key and restore-keys- with
-      # the prefix to load the most recent cache for the branch on a cache miss. You
-      # should customize the contents of hashFiles to capture any bazel input sources,
-      # although this doesn't need to be perfect. If none of the input sources change
-      # then a cache hit will load an existing cache and bazel won't have to do any work.
-      # In the case of a cache miss, you want the fallback cache to contain most of the
-      # previously built artifacts to minimize build time. The more precise you are with
-      # hashFiles sources the less work bazel will have to do.
-      - name: Mount bazel caches
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/bazel-repo
-          key: bazel-cache-${{ matrix.os }}-${{ matrix.bazel_version }}-${{ matrix.folder }}-${{ hashFiles('**/BUILD.bazel', '**/*.bzl', 'MODULE.bazel') }}
-          restore-keys: |
-            bazel-cache-${{ matrix.os }}-${{ matrix.bazel_version }}-${{ matrix.folder }}
-
       - name: Enable the remote repository contents cache
         if: matrix.bazel_version == '9.x'
         run: echo 'startup --experimental_remote_repo_contents_cache' >> "$HOME/.bazelrc"
@@ -74,13 +50,10 @@ jobs:
           USE_BAZEL_VERSION: ${{ matrix.bazel_version }}
         working-directory: ${{ matrix.folder }}
         shell: bash
-        run: |
-          bazel \
-            --bazelrc=.bazelrc \
-            test \
-            --config=remote \
-            --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY \
-            //...
+        run: >-
+          bazel test --config=ci
+          --build_metadata="COMMIT_STATUS_LABEL=Bazel ${{ matrix.bazel_version }} (${{ matrix.folder }}, ${{ matrix.os }})"
+          //...
 
       - name: Check an older Rust release without a library notice
         if: matrix.folder == 'test' && matrix.os == 'ubuntu-latest' && matrix.bazel_version == '9.x'
@@ -88,9 +61,10 @@ jobs:
           USE_BAZEL_VERSION: ${{ matrix.bazel_version }}
         working-directory: test
         run: |
-          bazel query --config=remote --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY \
+          bazel query --config=ci \
             'deps(@rust_1_85_toolchains//...)' > /dev/null
-          bazel test --config=remote --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY \
+          bazel test --config=ci \
+            --build_metadata="COMMIT_STATUS_LABEL=Bazel ${{ matrix.bazel_version }} (${{ matrix.folder }}, ${{ matrix.os }}, Rust 1.85)" \
             --extra_toolchains=@rust_1_85_toolchains//... //unversioned_path_dependency:unversioned_path_demo_test
 
   test_windows:
@@ -127,14 +101,13 @@ jobs:
           git config --global core.longpaths true
           bazel \
             --output_user_root=C:/bzl \
-            --bazelrc=.bazelrc \
             --experimental_remote_repo_contents_cache \
             build \
-            --config=remote \
+            --config=ci \
             --disk_cache= \
             --repository_cache= \
             --repo_contents_cache= \
-            --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY \
+            --build_metadata="COMMIT_STATUS_LABEL=Bazel ${{ matrix.bazel_version }} (${{ matrix.folder }}, ${{ matrix.os }})" \
             --jobs=100 \
             //:all_builds_aarch64-pc-windows-gnullvm \
             //:all_builds_x86_64-pc-windows-gnullvm
