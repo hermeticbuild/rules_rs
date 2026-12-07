@@ -27,8 +27,7 @@ def _find_library_dir(rust_srcs):
     fail("rust_srcs must contain library/Cargo.toml from the Rust source tree")
 
 def _sanitize_for_rustc_metadata(value):
-    allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-    return "".join([char if char in allowed else "_" for char in value.elems()])
+    return "".join([char if char.isalnum() else "_" for char in value.elems()])
 
 def _crate_provider(target):
     if CrateInfo in target:

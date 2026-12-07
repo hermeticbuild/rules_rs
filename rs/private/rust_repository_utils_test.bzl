@@ -63,6 +63,8 @@ def _rust_archive_urls_test_impl(ctx):
     asserts.equals(env, ".tar.zst", rust_archive_extension(rust_redist_url_templates("1.97.1")))
     asserts.equals(env, ".tar.xz", rust_archive_extension(DEFAULT_STATIC_RUST_URL_TEMPLATES))
     asserts.equals(env, ".tar.gz", rust_archive_extension(["https://static.rust-lang.org/dist/{}.tar.gz"]))
+    asserts.equals(env, ".tar.xz", rust_archive_extension(["https://example.com/old.tar.gz/{}.tar.xz"]))
+    asserts.equals(env, "", rust_archive_extension(["https://example.com/{}.tar.bz2"]))
     asserts.equals(env, "", rust_archive_extension([]))
 
     return unittest.end(env)

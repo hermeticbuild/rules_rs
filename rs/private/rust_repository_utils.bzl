@@ -4,6 +4,7 @@ load("@rules_rust//rust/platform:triple_mappings.bzl", "system_to_binary_ext", "
 
 DEFAULT_STATIC_RUST_URL_TEMPLATES = ["https://static.rust-lang.org/dist/{}.tar.xz"]
 RUST_REDIST_RELEASE_URL_TEMPLATE = "https://github.com/hermeticbuild/rust-redist/releases/download/{}/"
+_RUST_ARCHIVE_EXTENSIONS = (".tar.gz", ".tar.xz", ".tar.zst")
 
 _rustc_lib_build_file_tmpl = """\
 filegroup(
@@ -112,10 +113,9 @@ def rust_redist_url_templates(version):
 
 def rust_archive_extension(urls):
     url = urls[0] if urls else ""
-    for extension in (".tar.gz", ".tar.xz", ".tar.zst"):
-        if url.endswith(extension):
-            return extension
-    return ""
+    if not url.endswith(_RUST_ARCHIVE_EXTENSIONS):
+        return ""
+    return url[url.rfind(".tar."):]
 
 def rust_tool_archive(rctx, tool, dir, triple, sha256 = None):
     tool_suburl = produce_tool_suburl(tool, triple, rctx.attr.version, rctx.attr.iso_date)
