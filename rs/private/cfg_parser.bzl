@@ -315,6 +315,57 @@ def _endian_for_arch(arch):
     # Most contemporary targets are little-endian:
     return "little"
 
+# Largest atomic width with compare-and-swap, which is what
+# `cfg(target_has_atomic = "N")` tests. Mirrors `max_atomic_width` and
+# `atomic_cas` in rustc's target specs; architectures not listed here default
+# to their pointer width.
+_MAX_ATOMIC_WIDTH_FOR_ARCH = {
+    "aarch64": 128,
+    "arm": 64,
+    "bpf": 0,
+    "loongarch64": 64,
+    "powerpc": 32,
+    "powerpc64": 64,
+    "riscv32": 32,
+    "riscv64": 64,
+    "s390x": 128,
+    "sparc64": 64,
+    "wasm32": 64,
+    "wasm64": 64,
+    "x86": 64,
+    "x86_64": 64,
+}
+
+def _max_atomic_width(arch_raw, arch, vendor, os_name, pointer_width):
+    if arch == "x86_64":
+        # cmpxchg16b is in the baseline CPU of these targets only.
+        if vendor == "apple" or os_name in ["windows", "fuchsia"]:
+            return 128
+        return 64
+    if arch == "arm":
+        # Armv6-M has no atomic read-modify-write instructions at all.
+        if arch_raw.startswith("thumbv6m"):
+            return 0
+
+        # M-profile cores lack ldrexd/strexd, and the Armv5TE-based
+        # arm-linux-androideabi has no 64-bit compare-and-swap.
+        if (arch_raw.startswith("thumb") and os_name == "none") or (arch_raw == "arm" and os_name == "android"):
+            return 32
+        return 64
+    if arch.startswith("riscv"):
+        # The triple spells the ISA extensions after the width. Without the
+        # A extension (in "g" too) there is no compare-and-swap.
+        extensions = arch_raw[len(arch):]
+        if extensions and "a" not in extensions and "g" not in extensions:
+            return 0
+    return _MAX_ATOMIC_WIDTH_FOR_ARCH.get(arch, int(pointer_width))
+
+def _atomic_widths(max_width, pointer_width):
+    widths = [str(width) for width in [8, 16, 32, 64, 128] if width <= max_width]
+    if pointer_width in widths:
+        widths.append("ptr")
+    return widths
+
 def _abi_from_env(env):
     # Very rough: surface a few commonly referenced ABIs. Longest first, so
     # "gnueabihf" reports "eabihf" rather than matching "eabi" on the way past.
@@ -357,6 +408,7 @@ def triple_to_cfg_attrs(triple):
     # big, and bpfeb is big-endian while bpfel is little.
     width = "32" if arch_raw == "arm64_32" else _pointer_width_for_arch(arch_norm)
     endian = _endian_for_arch(arch_raw)
+    max_atomic_width = _max_atomic_width(arch_raw, arch_norm, vendor_part, os_norm, width)
 
     return {
         "_triple": triple,
@@ -368,6 +420,7 @@ def triple_to_cfg_attrs(triple):
         "target_endian": endian,
         "target_pointer_width": width,
         "target_abi": abi_part,
+        "target_has_atomic": _atomic_widths(max_atomic_width, width),
 
         # convenience booleans for bare predicates
         "true": True,
@@ -386,6 +439,8 @@ def _eval_eq(ctx, key, value, has_feature):
         return has_feature(value)
     if key == "target_feature":
         return _target_has_feature(ctx, value)
+    if key == "target_has_atomic":
+        return value in ctx["target_has_atomic"]
     return key in _TARGET_CFG_KEYS and ctx.get(key, "") == value
 
 def cfg_matches_ast(ast, ctx, has_feature):
