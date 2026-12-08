@@ -242,6 +242,11 @@ def select_dependency_version(dep, versions_by_name):
     return select_matching_version(req, versions) if versions and req else None
 
 def relative_to_workspace(path, workspace_root):
+    """Return path relative to workspace_root, using "." for the root itself.
+
+    For example, relative_to_workspace("/repo/docs/README.md", "/repo/crates/foo")
+    returns "../../docs/README.md". A relative input is resolved from workspace_root.
+    """
     normalized_root = normalize_path(workspace_root)
     normalized_path = normalize_path(path)
 
