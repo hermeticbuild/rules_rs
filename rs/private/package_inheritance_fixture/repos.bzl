@@ -15,6 +15,8 @@ _CASES = [
 ]
 
 def _source_impl(rctx):
+    # Assertions compare fixture bytes. Git for Windows may checkout text as CRLF.
+    rctx.file(".gitattributes", "* text eol=lf\n")
     for name, workspace, member, readme, readme_file in _CASES:
         member_path = member.removeprefix(workspace + "/") if member.startswith(workspace + "/") else "." if member == workspace else "../" + member
         workspace_manifest = """[workspace]

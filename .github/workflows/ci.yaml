@@ -10,10 +10,30 @@ jobs:
       USE_BAZEL_VERSION: 9.3.1
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
       - name: Read a parent license and a root stamp with the pinned runner
         shell: pwsh
         run: ./probe/compare.ps1
+      - name: Compare original Git checkout bytes
+        shell: pwsh
+        run: |
+          $before = Join-Path $env:RUNNER_TEMP before-fixture
+          git worktree add --detach $before 8726f79eb46da55ff4d1bbeaf1b8c4b593066189
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Push-Location $before
+          bazel --ignore_all_rc_files --output_base=C:/u --windows_enable_symlinks test --host_platform=//rs/platforms:x86_64-pc-windows-msvc --platforms=//rs/platforms:x86_64-pc-windows-msvc --spawn_strategy=local --test_arg=--nocapture --test_output=errors //rs/private/package_inheritance_fixture:inheritance_test
+          $result = $LASTEXITCODE
+          Pop-Location
+          $original = [IO.File]::ReadAllBytes('C:/u/external/+fixtures+inheritance_source/a/README.txt')
+          $checkedOut = [IO.File]::ReadAllBytes('C:/u/external/+fixtures+inheritance_checkout/a/README.txt')
+          Write-Host "Original fixture bytes: $( [Convert]::ToHexString($original) ) -> clone: $( [Convert]::ToHexString($checkedOut) )"
+          if ($result -eq 0 -or $original[-2] -eq 13 -or $checkedOut[-2] -ne 13 -or $checkedOut[-1] -ne 10) { throw 'Original CRLF failure was not reproduced' }
+          exit 0
       - name: Test rules_rs workspace inheritance with the same pin
         shell: pwsh
         run: |
-          bazel --ignore_all_rc_files --output_base=C:/b --windows_enable_symlinks test --host_platform=//rs/platforms:x86_64-pc-windows-msvc --platforms=//rs/platforms:x86_64-pc-windows-msvc --spawn_strategy=local --test_output=errors //rs/private/package_inheritance_fixture:inheritance_test
+          bazel --ignore_all_rc_files --output_base=C:/b --windows_enable_symlinks test --host_platform=//rs/platforms:x86_64-pc-windows-msvc --platforms=//rs/platforms:x86_64-pc-windows-msvc --spawn_strategy=local --test_arg=--nocapture --test_output=all //rs/private/package_inheritance_fixture:inheritance_test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $bytes = [IO.File]::ReadAllBytes('C:/b/external/+fixtures+inheritance_checkout/a/README.txt')
+          Write-Host "With fixture .gitattributes: $( [Convert]::ToHexString($bytes) )"
