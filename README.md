@@ -297,7 +297,8 @@ Generated Rust libraries and binaries expose Cargo license metadata through thei
 Registry, local, and Git crates use the same metadata generation. For an
 inherited Git license, the collector reads the same file that Cargo’s environment
 variables expose to the crate. An explicit license file can live in another
-Bazel package or alongside a local crate.
+Bazel package or alongside a local crate. If the declared file is missing, the
+crate can still compile. Collecting its license text reports the missing input.
 
 ## rust-analyzer
 

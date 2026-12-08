@@ -33,6 +33,7 @@ path = "inheritance_test.rs"
 [dependencies]
 alpha = { git = "$source_url" }
 bravo = { git = "$source_url" }
+missing-license = { git = "$source_url" }
 TOML
 CARGO_HOME="$PWD/cargo-home" "$cargo" generate-lockfile
 
@@ -52,6 +53,7 @@ crate.from_cargo(
 )
 crate.annotation(crate = "alpha", workspace_cargo_toml = "alpha/Cargo.toml")
 crate.annotation(crate = "bravo", workspace_cargo_toml = "bravo/Cargo.toml")
+crate.annotation(crate = "missing-license", workspace_cargo_toml = "alpha/Cargo.toml")
 use_repo(crate, "crates")
 MODULE
 cat > BUILD.bazel <<'BUILD'
@@ -62,7 +64,7 @@ rust_test(
     name = "inheritance_test",
     srcs = ["inheritance_test.rs"],
     edition = "2021",
-    deps = ["@crates//alpha", "@crates//bravo"],
+    deps = ["@crates//alpha", "@crates//bravo", "@crates//missing-license"],
 )
 
 license_test(
@@ -72,8 +74,27 @@ license_test(
     purl = "pkg:cargo/alpha@1.0.0",
     target = "@crates//alpha",
 )
+
+license_test(
+    name = "missing_license_metadata_test",
+    expression = "NOASSERTION",
+    purl = "pkg:cargo/missing-license@1.0.0",
+    target = "@crates//missing-license",
+)
 BUILD
 
-bazel --batch --ignore_all_rc_files --output_base="$PWD/../output" test \
-    --override_module="rules_rs=$rules_rs" --experimental_isolated_extension_usages \
-    --test_output=errors //:inheritance_test //:inherited_license_metadata_test
+bazel_test() {
+    bazel --batch --ignore_all_rc_files --output_base="$PWD/../output" test \
+        --override_module="rules_rs=$rules_rs" --experimental_isolated_extension_usages \
+        --test_output=errors "$@"
+}
+bazel_test //:inheritance_test //:inherited_license_metadata_test
+
+if bazel_test //:missing_license_metadata_test >missing-license.log 2>&1; then
+    echo "Collected a license file that does not exist" >&2
+    exit 1
+fi
+if ! grep -E 'missing input file.*__rules_rs_cargo_license[.]txt' missing-license.log; then
+    cat missing-license.log >&2
+    exit 1
+fi

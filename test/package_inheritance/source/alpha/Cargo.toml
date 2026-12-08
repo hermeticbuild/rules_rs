@@ -1,5 +1,5 @@
 [workspace]
-members = ["member"]
+members = ["member", "missing-license"]
 resolver = "2"
 
 [workspace.package]

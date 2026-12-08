@@ -145,13 +145,17 @@ def _metadata_license_file(rctx, package_dir, path):
     source = package_dir.get_child(path)
     local_root = getattr(rctx.attr, "path", "")
     if local_root:
+        # Refetch when a previously missing license is created.
+        local_source = rctx.path(local_root).get_child(path)
+        rctx.watch(local_source)
+
         # A local repository symlinks the crate's children, but not its parent.
         if not paths.starts_with(str(source), str(package_dir)):
-            source = rctx.path(local_root).get_child(path)
+            source = local_source
     elif not _inside_source(source, rctx.path(".")):
         fail("package.license-file resolves outside the source checkout: " + path)
-    if not source.exists or source.is_dir:
-        fail("package.license-file must name an existing file: " + path)
+    if source.exists and source.is_dir:
+        fail("package.license-file names a directory: " + path)
 
     # Inheritance already made this file addressable in the member's Bazel package.
     if path == _INHERITED_DIR + "/license-file" and not any([source.dirname.get_child(name).exists for name in ["BUILD", "BUILD.bazel"]]):
@@ -162,7 +166,10 @@ def _metadata_license_file(rctx, package_dir, path):
     if dest != path:
         if dest in [entry.basename.lower() for entry in package_dir.readdir()]:
             fail("%s already contains %s, which rules_rs uses for license metadata" % (package_dir, dest))
-        rctx.template(package_dir.get_child(dest), source, executable = False)
+
+        # If the file is missing, collecting its text reports the missing input.
+        if source.exists:
+            rctx.template(package_dir.get_child(dest), source, executable = False)
     return dest
 
 def cargo_build_file_values(rctx, cargo_toml, gen_binaries, package_path = "", gen_build_script = None):
