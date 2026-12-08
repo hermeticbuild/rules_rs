@@ -1,9 +1,16 @@
 name: Automatic Cargo staging on Windows
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      stamp_control:
+        description: Run the identical legacy consumer with both runner pins
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   probe:
+    if: ${{ !inputs.stamp_control }}
     runs-on: windows-latest
     timeout-minutes: 35
     env:
@@ -18,6 +25,7 @@ jobs:
         shell: pwsh
         run: bazel --ignore_all_rc_files --output_base=C:/b --windows_enable_symlinks test --host_platform=//rs/platforms:x86_64-pc-windows-msvc --platforms=//rs/platforms:x86_64-pc-windows-msvc --spawn_strategy=local --test_output=all //rs/private/package_inheritance_fixture:inheritance_test
   stdlib:
+    if: ${{ !inputs.stamp_control }}
     runs-on: windows-latest
     timeout-minutes: 40
     strategy:
@@ -37,3 +45,14 @@ jobs:
       - name: Build and inspect native Windows standard library from source
         shell: pwsh
         run: ./probe/stdlib.ps1
+  compatibility:
+    if: inputs.stamp_control
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      USE_BAZEL_VERSION: 9.3.1
+    steps:
+      - uses: actions/checkout@v6
+      - name: Compare one working execpath-only consumer across runner revisions
+        shell: pwsh
+        run: ./probe/stamp-control.ps1
