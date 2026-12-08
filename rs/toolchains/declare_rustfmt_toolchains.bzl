@@ -1,5 +1,6 @@
 load("@rules_rust//rust:rustfmt_toolchain.bzl", "rustfmt_toolchain")
 load("@rules_rust//rust/platform:triple.bzl", _parse_triple = "triple")
+load("@rust_toolchain_labels//:defs.bzl", "rust_toolchain_component_label")
 load("//rs/platforms:triples.bzl", "SUPPORTED_EXEC_TRIPLES")
 load("//rs/toolchains:toolchain_utils.bzl", "rust_channel", "sanitize_version")
 
@@ -28,11 +29,11 @@ def declare_rustfmt_toolchains(
 
         rustfmt_toolchain(
             name = rustfmt_toolchain_name,
-            rustfmt = "{}rustfmt_bin".format(rustfmt_repo_label),
-            rustc = "{}rustc".format(rustc_repo_label),
-            rustc_lib = "{}rustc_lib".format(rustfmt_repo_label),
+            rustfmt = rust_toolchain_component_label("{}rustfmt_bin".format(rustfmt_repo_label)),
+            rustc = rust_toolchain_component_label("{}rustc".format(rustc_repo_label)),
+            rustc_lib = rust_toolchain_component_label("{}rustc_lib".format(rustfmt_repo_label)),
             visibility = ["//visibility:public"],
-            tags = ["rust_version={}".format(version)],
+            tags = ["manual", "rust_version={}".format(version)],
         )
 
         native.toolchain(
