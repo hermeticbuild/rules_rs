@@ -10,6 +10,8 @@ unset TEST_TMPDIR
 
 # Both Cargo workspaces must be discovered in one Git revision.
 cp -R "$package/source" source
+cp "$package/build.rs" source/alpha/member/
+cp "$package/build.rs" source/bravo-member/
 git -C source -c init.templateDir= init -q
 git -C source add .
 git -C source -c user.name=fixture -c user.email=fixture@example.invalid \

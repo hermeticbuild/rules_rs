@@ -3,11 +3,11 @@
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
 load(":repository_utils.bzl", "cargo_build_file_values", "inherit_workspace_package_fields")
 
-def _cargo_values(package, files = [], gen_build_script = "auto"):
+def _cargo_values(package, files = [], gen_build_script = "auto", directories = []):
     written = []
 
     def get_child(name):
-        return struct(exists = name in files)
+        return struct(exists = name in files or name in directories, is_dir = name in directories)
 
     def file(_path, content):
         written.append(content)
@@ -52,6 +52,8 @@ def _readme_test_impl(ctx):
     ]:
         _, variables = _cargo_values(package, files)
         asserts.equals(env, expected, variables["CARGO_PKG_README"])
+    _, variables = _cargo_values({}, ["README.txt"], directories = ["README.md"])
+    asserts.equals(env, "README.txt", variables["CARGO_PKG_README"])
     return unittest.end(env)
 
 def _package_metadata_test_impl(ctx):
@@ -61,7 +63,7 @@ def _package_metadata_test_impl(ctx):
         ({"authors": {"workspace": True}, "rust-version": {"workspace": True}}, "Alice:Bob", "1.85"),
         ({"authors": ["Carol"], "rust-version": "1.80"}, "Carol", "1.80"),
     ]:
-        manifest = inherit_workspace_package_fields({"package": package}, workspace)
+        manifest = inherit_workspace_package_fields(None, {"package": package}, workspace, None, None)
         _, variables = _cargo_values(manifest["package"])
         asserts.equals(env, authors, variables["CARGO_PKG_AUTHORS"])
         asserts.equals(env, rust_version, variables["CARGO_PKG_RUST_VERSION"])

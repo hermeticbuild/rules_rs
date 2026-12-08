@@ -6,6 +6,7 @@ sh_test(
     srcs = ["from_cargo_test.sh"],
     args = ["$(rootpath @rules_rust//cargo:current_cargo_toolchain)"],
     data = [
+        "build.rs",
         "inheritance_test.rs",
         "//rs:extensions",
         "@rules_rust//cargo:current_cargo_toolchain",

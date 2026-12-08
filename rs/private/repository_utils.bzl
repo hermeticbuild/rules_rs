@@ -1,4 +1,6 @@
+load("@bazel_skylib//lib:paths.bzl", "paths")
 load(":cargo_toml_utils.bzl", "cargo_toml_is_proc_macro")
+load(":cargo_workspace_graph.bzl", "relative_to_workspace")
 load(":select_utils.bzl", "compute_select", "platform_label")
 load(":semver.bzl", "parse_full_version")
 
@@ -56,30 +58,84 @@ _INHERITABLE_PACKAGE_FIELDS = [
     "homepage",
     "repository",
     "license",
-    # TODO(zbarsky): Do we need to fixup the path for readme and license_file?
-    "license_file",
+    "license-file",
     "rust-version",
     "readme",
 ]
 
-def inherit_workspace_package_fields(cargo_toml, workspace_cargo_toml):
-    workspace_package = workspace_cargo_toml.get("workspace", {}).get("package")
-    if not workspace_package:
-        return cargo_toml
+_INHERITED_DIR = "_rules_rs_inherited"
 
-    crate_package = cargo_toml["package"]
+def inherit_workspace_package_fields(rctx, cargo_toml, workspace_cargo_toml, workspace_dir, package_dir, source_root = "."):
+    """Resolve inherited metadata and copy workspace files into the member's Bazel package."""
+    workspace_package = workspace_cargo_toml.get("workspace", {}).get("package", {})
+    crate_package = dict(cargo_toml["package"])
+    copies = {}
     for field in _INHERITABLE_PACKAGE_FIELDS:
         value = crate_package.get(field)
-        if type(value) == "dict" and value.get("workspace") == True:
-            crate_package[field] = workspace_package.get(field)
+        if type(value) != "dict" or value.get("workspace") != True:
+            continue
 
-    return cargo_toml
+        if field == "readme":
+            inherited = _package_readme(workspace_package, workspace_dir)
+            if not inherited:
+                fail("Missing workspace.package.readme")
+        elif field in workspace_package:
+            inherited = workspace_package[field]
+        else:
+            fail("Missing workspace.package." + field)
+
+        if field not in ["license-file", "readme"]:
+            crate_package[field] = inherited
+            continue
+
+        source = workspace_dir.get_child(inherited)
+        root = rctx.path(source_root)
+        if not paths.starts_with(str(source), str(root)) or (source.exists and not paths.starts_with(str(source.realpath), str(root.realpath))):
+            fail("workspace.package.%s resolves outside the source checkout: %s" % (field, inherited))
+        if field == "readme" and not source.exists:
+            # Cargo exposes an explicitly named README even if it is missing.
+            crate_package[field] = relative_to_workspace(source, package_dir)
+            continue
+        if not source.exists or source.is_dir:
+            fail("workspace.package.%s must name a file: %s" % (field, inherited))
+
+        # Separate the fields even when their sources have the same basename.
+        # Use a plain filename for names that would split the Bazel package or escape its source glob.
+        name = source.basename
+        if name.lower() in ["build", "build.bazel"] or not name.replace("-", "").replace("_", "").replace(".", "").isalnum():
+            name = field
+        dest = paths.join(_INHERITED_DIR, field, name)
+        copies[dest] = source
+        crate_package[field] = dest
+
+    if copies:
+        # readdir also detects dangling symlinks. Check before writing either file.
+        if any([entry.basename.lower() == _INHERITED_DIR for entry in package_dir.readdir()]):
+            fail("%s already contains %s, which rules_rs reserves for inherited Cargo files" % (package_dir, _INHERITED_DIR))
+        for dest, source in copies.items():
+            rctx.template(package_dir.get_child(dest), source, executable = False)
+    return dict(cargo_toml, package = crate_package)
 
 def package_version(package):
     """Returns the `[package]` version of a decoded Cargo.toml, or Cargo's default `0.0.0`."""
 
     # https://doc.rust-lang.org/cargo/reference/manifest.html#the-version-field
     return package.get("version", "0.0.0")
+
+def _package_readme(package, package_dir):
+    readme = package.get("readme")
+    if readme == True:
+        readme = "README.md"
+    elif readme == False:
+        readme = ""
+    elif readme == None:
+        readme = ""
+        for candidate in ["README.md", "README.txt", "README"]:
+            path = package_dir.get_child(candidate)
+            if path.exists and not path.is_dir:
+                readme = candidate
+                break
+    return readme
 
 def cargo_build_file_values(rctx, cargo_toml, gen_binaries, package_path = "", gen_build_script = None):
     package_dir = rctx.path(package_path or ".")
@@ -90,19 +146,6 @@ def cargo_build_file_values(rctx, cargo_toml, gen_binaries, package_path = "", g
     name = package["name"]
     version = package_version(package)
     parsed_version = parse_full_version(version)
-
-    readme = package.get("readme")
-    if readme == True:
-        readme = "README.md"
-    elif readme == False:
-        readme = ""
-    elif readme == None:
-        readme = ""
-        for candidate in ["README.md", "README.txt", "README"]:
-            if package_dir.get_child(candidate).exists:
-                readme = candidate
-                break
-
     license_file = package.get("license-file")
 
     cargo_toml_env_vars = {
@@ -121,7 +164,7 @@ def cargo_build_file_values(rctx, cargo_toml, gen_binaries, package_path = "", g
         # Once callers resolve inherited paths, `package.get("license-file", "")` suffices.
         "CARGO_PKG_LICENSE_FILE": license_file if type(license_file) == "string" else "",
         "CARGO_PKG_RUST_VERSION": package.get("rust-version", ""),
-        "CARGO_PKG_README": readme,
+        "CARGO_PKG_README": _package_readme(package, package_dir),
     }
 
     rctx.file(
