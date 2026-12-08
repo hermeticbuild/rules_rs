@@ -1,0 +1,13 @@
+[package]
+name = "cbindgen-test"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "direct.rs"
+
+[dependencies]
+cbindgen = "=0.29.2"
+
+[workspace]

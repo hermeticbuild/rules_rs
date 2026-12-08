@@ -1,0 +1,8 @@
+language = "C"
+pragma_once = true
+
+[export]
+include = ["Direct"]
+
+[parse]
+include = ["dependency"]
