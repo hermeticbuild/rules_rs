@@ -4,6 +4,7 @@ load("//rs/private:git_cargo_workspace_repository.bzl", "git_cargo_workspace_rep
 load("//rs/private:git_crate_metadata_repository.bzl", "git_crate_metadata_repository")
 
 # name, workspace directory, member directory, README declaration, README file.
+_DEEP = "probe/crates/transports/transport_adapter/codegen/backends/windows/metadata/native_helpers"
 _CASES = [
     ("implicit", "a", "a/crates/member", "", "README.txt"),
     ("boolean", "b", "b/member", "readme = true\n", "README.md"),
@@ -12,11 +13,14 @@ _CASES = [
     ("same", "same", "same", "", "README.md"),
     ("disabled", "disabled", "disabled/member", "readme = true\n", "README.md"),
     ("missing", "missing", "missing/member", 'readme = "docs/missing.md"\n', None),
+    ("autoprobe", _DEEP, _DEEP + "/native_backend", "", "README.md"),
 ]
 
 def _source_impl(rctx):
     # Assertions compare fixture bytes. Git for Windows may checkout text as CRLF.
     rctx.file(".gitattributes", "* text eol=lf\n")
+    rctx.file("shared/layout-stamp.txt", "upstream-stamp\n")
+    rctx.file("shared/BUILD.bazel", 'exports_files(["layout-stamp.txt"])\n')
     for name, workspace, member, readme, readme_file in _CASES:
         member_path = member.removeprefix(workspace + "/") if member.startswith(workspace + "/") else "." if member == workspace else "../" + member
         workspace_manifest = """[workspace]
@@ -59,7 +63,11 @@ publish.workspace = true
             rctx.file(workspace + "/" + readme_file, name + " readme\n")
         rctx.file(workspace + "/LICENSE", name + " license\n")
         rctx.file(member + "/_rules_rs_inherited_readme", "crate-owned input\n")
-        rctx.template(member + "/build.rs", Label("//rs/private/package_inheritance_fixture:build.rs"), executable = False)
+        if name == "autoprobe":
+            rctx.template(member + "/build.rs", Label("//probe:git_build.rs"), executable = False)
+            rctx.file(member + "/probe.c", "int probe(void) { return 37; }\n")
+        else:
+            rctx.template(member + "/build.rs", Label("//rs/private/package_inheritance_fixture:build.rs"), executable = False)
         rctx.template(member + "/src/lib.rs", Label("//rs/private/package_inheritance_fixture:lib.rs"), substitutions = {
             "README_CONTENT": 'include_str!(concat!("../", env!("CARGO_PKG_README")))' if readme_file and name != "disabled" else '""',
         }, executable = False)
@@ -108,6 +116,8 @@ def _fixtures_impl(mctx):
             hub_name = "inheritance_hub",
             package_name = name,
             package_version = "1.2.3",
+            build_script_data = [Label("//:selected_stamp")] if name == "autoprobe" else [],
+            build_script_env = {"PROBE_STAMP": "$(execpath @//:selected_stamp)"} if name == "autoprobe" else {},
             purl = "pkg:cargo/%s@1.2.3" % name,
         )
     git_cargo_workspace_repository(

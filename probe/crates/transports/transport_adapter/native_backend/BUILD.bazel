@@ -18,7 +18,7 @@ cargo_build_script(
     build_script_env = select({
         ":compact": {
             "PROBE_LAYOUT": "compact",
-            "PROBE_STAMP": STAMP,
+            "PROBE_STAMP": "$(execpath local-stamp.txt)",
         },
         ":wide": {
             "PROBE_LAYOUT": "wide",
@@ -26,26 +26,22 @@ cargo_build_script(
         },
         "//conditions:default": {
             "PROBE_LAYOUT": "scoped",
-            "PROBE_STAMP": STAMP,
+            "PROBE_STAMP": "$(execpath local-stamp.txt)",
         },
     }),
     crate_root = "build.rs",
-    data = [
-        "probe.c",
-        "//:layout-stamp.txt",
-    ] + select({
-        ":compact": ["//probe/crates/transports/transport_adapter:LICENSE"],
-        "//conditions:default": [],
+    data = ["probe.c"] + select({
+        ":compact": ["local-stamp.txt"],
+        ":wide": [
+            "//:layout-stamp.txt",
+            "//probe/crates/transports/transport_adapter:LICENSE",
+        ],
+        "//conditions:default": [
+            "local-stamp.txt",
+            "//probe/crates/transports/transport_adapter:LICENSE",
+        ],
     }),
     edition = "2021",
     use_cc_toolchain = 1,
     use_default_shell_env = 1,
-    workspace_files = select({
-        ":compact": [],
-        ":wide": [
-            "//probe/crates/transports/transport_adapter:LICENSE",
-            "//:layout-stamp.txt",
-        ],
-        "//conditions:default": ["//probe/crates/transports/transport_adapter:LICENSE"],
-    }),
 )

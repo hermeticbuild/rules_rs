@@ -118,9 +118,6 @@ def rust_crate(
             tags = build_script_target_tags + ["manual"],
             version = version,
         )
-        if inherited_file_paths:
-            build_script_kwargs["workspace_files"] = [":Cargo.toml/workspace_files"]
-
         if conditional_crate_features:
             branches = {}
 

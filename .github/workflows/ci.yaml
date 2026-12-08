@@ -1,39 +1,39 @@
-name: Windows Cargo layout probe
+name: Automatic Cargo staging on Windows
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
   probe:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 35
     env:
       USE_BAZEL_VERSION: 9.3.1
     steps:
       - uses: actions/checkout@v6
-        with:
-          fetch-depth: 4
-      - name: Read a parent license and a root stamp with the pinned runner
+      - name: Compare Git and main-repository layouts
         shell: pwsh
         run: ./probe/compare.ps1
-      - name: Compare original Git checkout bytes
+      - name: Exercise all Cargo inheritance cases
+        if: always()
+        shell: pwsh
+        run: bazel --ignore_all_rc_files --output_base=C:/b --windows_enable_symlinks test --host_platform=//rs/platforms:x86_64-pc-windows-msvc --platforms=//rs/platforms:x86_64-pc-windows-msvc --spawn_strategy=local --test_output=all //rs/private/package_inheritance_fixture:inheritance_test
+  stdlib:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [automatic, released]
+    env:
+      USE_BAZEL_VERSION: 9.3.1
+    steps:
+      - uses: actions/checkout@v6
+      - name: Select compact control runner
+        if: matrix.runner == 'released'
         shell: pwsh
         run: |
-          $before = Join-Path $env:RUNNER_TEMP before-fixture
-          git worktree add --detach $before 8726f79eb46da55ff4d1bbeaf1b8c4b593066189
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Push-Location $before
-          bazel --ignore_all_rc_files --output_base=C:/u --windows_enable_symlinks test --host_platform=//rs/platforms:x86_64-pc-windows-msvc --platforms=//rs/platforms:x86_64-pc-windows-msvc --spawn_strategy=local --test_arg=--nocapture --test_output=errors //rs/private/package_inheritance_fixture:inheritance_test
-          $result = $LASTEXITCODE
-          Pop-Location
-          $original = [IO.File]::ReadAllBytes('C:/u/external/+inheritance_source+inheritance_source/a/README.txt')
-          $checkedOut = [IO.File]::ReadAllBytes('C:/u/external/+fixtures+inheritance_checkout/a/README.txt')
-          Write-Host "Original fixture bytes: $( [Convert]::ToHexString($original) ) -> clone: $( [Convert]::ToHexString($checkedOut) )"
-          if ($result -eq 0 -or $original[-2] -eq 13 -or $checkedOut[-2] -ne 13 -or $checkedOut[-1] -ne 10) { throw 'Original CRLF failure was not reproduced' }
-          exit 0
-      - name: Test rules_rs workspace inheritance with the same pin
+          $pin = 'rs/rules_rust.bzl'
+          (Get-Content $pin -Raw).Replace('cee32c1e3de7853b5205707d33c26075c9b3e273','26b4d6a3c4e8cb8687a6317a5848f3d7ca81f91e').Replace('ZANJMrS9jfi0C3lEkftUW3JkpTzblulbq05hv8xHdw8=','LSCwUGyBnSpPYI6SoyEYqxWrntK25h6K0gPXfoS0Kyo=') | Set-Content $pin
+      - name: Build and inspect native Windows standard library from source
         shell: pwsh
-        run: |
-          bazel --ignore_all_rc_files --output_base=C:/b --windows_enable_symlinks test --host_platform=//rs/platforms:x86_64-pc-windows-msvc --platforms=//rs/platforms:x86_64-pc-windows-msvc --spawn_strategy=local --test_arg=--nocapture --test_output=all //rs/private/package_inheritance_fixture:inheritance_test
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $bytes = [IO.File]::ReadAllBytes('C:/b/external/+fixtures+inheritance_checkout/a/README.txt')
-          Write-Host "With fixture .gitattributes: $( [Convert]::ToHexString($bytes) )"
+        run: ./probe/stdlib.ps1

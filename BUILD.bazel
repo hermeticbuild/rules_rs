@@ -5,6 +5,20 @@ load("@package_metadata//rules:package_metadata.bzl", "package_metadata")
 # gazelle:map_kind bzl_library bzl_library @bazel_lib//:bzl_library.bzl
 exports_files(["layout-stamp.txt"])
 
+config_setting(
+    name = "stamp_from_upstream",
+    define_values = {"stamp_owner": "upstream"},
+)
+
+filegroup(
+    name = "selected_stamp",
+    srcs = select({
+        ":stamp_from_upstream": ["@inheritance_checkout//shared:layout-stamp.txt"],
+        "//conditions:default": ["layout-stamp.txt"],
+    }),
+    visibility = ["//visibility:public"],
+)
+
 package_metadata(
     name = "package_metadata",
     purl = purl.bazel(
