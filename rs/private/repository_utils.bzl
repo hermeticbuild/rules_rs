@@ -99,18 +99,13 @@ def inherit_workspace_package_fields(rctx, cargo_toml, workspace_cargo_toml, wor
         if not source.exists or source.is_dir:
             fail("workspace.package.%s must name a file: %s" % (field, inherited))
 
-        # Separate the fields even when their sources have the same basename.
-        # Use a plain filename for names that would split the Bazel package or escape its source glob.
-        name = source.basename
-        if name.lower() in ["build", "build.bazel"] or not name.replace("-", "").replace("_", "").replace(".", "").isalnum():
-            name = field
-        dest = paths.join(_INHERITED_DIR, field, name)
+        dest = paths.join(_INHERITED_DIR, field)
         copies[dest] = source
         crate_package[field] = dest
 
     if copies:
         # readdir also detects dangling symlinks. Check before writing either file.
-        if any([entry.basename.lower() == _INHERITED_DIR for entry in package_dir.readdir()]):
+        if _INHERITED_DIR in [entry.basename.lower() for entry in package_dir.readdir()]:
             fail("%s already contains %s, which rules_rs reserves for inherited Cargo files" % (package_dir, _INHERITED_DIR))
         for dest, source in copies.items():
             rctx.template(package_dir.get_child(dest), source, executable = False)
