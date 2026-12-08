@@ -44,7 +44,8 @@ def rust_crate(
         extra_compile_data = [],
         rustc_env = {},
         skip_deps_verification = False,
-        crate_visibility = ["//visibility:public"]):
+        crate_visibility = ["//visibility:public"],
+        build_script_compile_data = []):
     package_metadata(
         name = name + "_package_metadata",
         purl = purl,
@@ -93,7 +94,7 @@ def rust_crate(
             emit_warnings = False,
             deps = build_deps,
             aliases = aliases,
-            compile_data = compile_data,
+            compile_data = compile_data + build_script_compile_data,
             crate_name = "build_script_build",
             crate_root = build_script,
             links = links,
