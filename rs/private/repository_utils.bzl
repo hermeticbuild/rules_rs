@@ -51,13 +51,14 @@ def _exclude_deps_from_features(features):
 _INHERITABLE_PACKAGE_FIELDS = [
     "version",
     "edition",
+    "authors",
     "description",
     "homepage",
     "repository",
     "license",
     # TODO(zbarsky): Do we need to fixup the path for readme and license_file?
     "license_file",
-    "rust_version",
+    "rust-version",
     "readme",
 ]
 
