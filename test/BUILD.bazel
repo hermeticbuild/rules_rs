@@ -285,9 +285,20 @@ genrule(
     ]
 ]
 
+genquery(
+    name = "proc_macro2_annotation_compile_data",
+    expression = """
+        let targets = deps(@build_script_aliases//proc-macro2-1.0.101) in
+        attr("compile_data", "annotation_compile_data.txt", $targets) union
+        attr("data", "annotation_compile_data.txt", $targets)
+    """,
+    scope = ["@build_script_aliases//proc-macro2-1.0.101"],
+)
+
 genrule(
     name = "verify_annotation_compile_data_disable_pipelining",
     srcs = [
+        ":proc_macro2_annotation_compile_data",
         ":git_itoa_annotation_compile_data",
         ":git_itoa_annotation_disable_pipelining",
         ":registry_itoa_annotation_compile_data",
@@ -296,7 +307,8 @@ genrule(
     outs = ["verify_annotation_compile_data_disable_pipelining.txt"],
     cmd = """
         for f in $(SRCS); do
-            grep -q 'itoa' $$f
+            test "$$(wc -l < "$$f")" -eq 1
+            grep -Eq ':(itoa|proc-macro2)$$' "$$f"
         done
         echo ok > $@
     """,

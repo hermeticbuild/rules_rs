@@ -345,7 +345,7 @@ crate.annotation(
             rustc_flags = annotation.rustc_flags,
             rustc_flags_select = annotation.rustc_flags_select,
             data = annotation.data,
-            extra_compile_data = annotation.compile_data,
+            compile_data = annotation.compile_data,
             disable_pipelining = annotation.disable_pipelining,
             deps = annotation.deps,
             crate_tags = annotation.tags,
@@ -1028,7 +1028,7 @@ _annotation = tag_class(
             doc = "A list of tags to add to a crate's `cargo_build_script` target.",
         ),
         "compile_data": attr.label_list(
-            doc = "A list of labels to add to a crate's `rust_library::compile_data` attribute.",
+            doc = "Additional files used when compiling the crate's library, proc macro, and binaries.",
         ),
         # "compile_data_glob": attr.string_list(
         # doc = "A list of glob patterns to add to a crate's `rust_library::compile_data` attribute.",

@@ -242,7 +242,7 @@ _RUST_CRATE_MACRO_CALL = """{indent}rust_crate(
 {indent}    data = [
 {indent}        {data}
 {indent}    ],
-{extra_compile_data_attr}{indent}    crate_features = {crate_features},
+{extra_compile_data_attr}{compile_data_attr}{indent}    crate_features = {crate_features},
 {indent}    triples = {triples},
 {indent}    conditional_crate_features = {conditional_crate_features},
 {indent}    crate_root = {crate_root},
@@ -290,6 +290,7 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
 
     list_indent = ",\n%s        " % indent
     extra_deps = " + " + extra_deps if extra_deps else ""
+    compile_data = [str(label) for label in getattr(attr, "compile_data", [])]
     extra_compile_data = getattr(attr, "extra_compile_data", [])
     extra_compile_data_attr = ""
     if extra_compile_data:
@@ -320,6 +321,7 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
         link_deps = list_indent.join(['"%s"' % d for d in sorted(link_deps)]),
         conditional_link_deps = " + " + conditional_link_deps if conditional_link_deps else "",
         data = list_indent.join(['"%s"' % str(d) for d in attr.data]),
+        compile_data_attr = "%s    crate_compile_data = %s,\n" % (indent, repr(compile_data)) if compile_data else "",
         extra_compile_data_attr = extra_compile_data_attr,
         crate_features = repr(sorted(crate_features)),
         triples = repr(attr.crate_features_select.keys()),
@@ -395,7 +397,7 @@ rust_crate_attrs = {
     "crate_tags": attr.string_list(),
     "data": attr.label_list(),
     "disable_pipelining": attr.bool(),
-    "extra_compile_data": attr.label_list(),
+    "compile_data": attr.label_list(),
     "deps": attr.label_list(),
     "deps_select": _label_list_dict(),
     "link_deps": attr.label_list(),
