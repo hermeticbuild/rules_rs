@@ -103,6 +103,8 @@ def cargo_build_file_values(rctx, cargo_toml, gen_binaries, package_path = "", g
                 readme = candidate
                 break
 
+    license_file = package.get("license-file")
+
     cargo_toml_env_vars = {
         "CARGO_PKG_VERSION": version,
         "CARGO_PKG_VERSION_MAJOR": str(parsed_version[0]),
@@ -115,7 +117,9 @@ def cargo_build_file_values(rctx, cargo_toml, gen_binaries, package_path = "", g
         "CARGO_PKG_HOMEPAGE": package.get("homepage", ""),
         "CARGO_PKG_REPOSITORY": package.get("repository", ""),
         "CARGO_PKG_LICENSE": package.get("license", ""),
-        "CARGO_PKG_LICENSE_FILE": package.get("license_file", ""),
+        # Keep the table from `license-file.workspace = true` out of the environment.
+        # Once callers resolve inherited paths, `package.get("license-file", "")` suffices.
+        "CARGO_PKG_LICENSE_FILE": license_file if type(license_file) == "string" else "",
         "CARGO_PKG_RUST_VERSION": package.get("rust-version", ""),
         "CARGO_PKG_README": readme,
     }
