@@ -10,20 +10,10 @@ jobs:
       USE_BAZEL_VERSION: 9.3.1
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/checkout@v6
-        with:
-          repository: hermeticbuild/rules_rust
-          ref: 26b4d6a3c4e8cb8687a6317a5848f3d7ca81f91e
-          path: runner-source
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Assemble the exact rebased runner from public commits
-        shell: pwsh
-        working-directory: runner-source
-        run: |
-          git -c user.name=CI -c user.email=ci@localhost merge --no-commit --no-ff 43f0661c1dbfe9c93d05431bf2a5d389c0a56d4f
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if ((git write-tree) -ne '4ff360b4a36f1d0c3f91f3e3f47d3ce808013708') { throw 'Runner tree mismatch' }
-      - name: Compare layout on the Windows host
+      - name: Read a parent license and a root stamp with the pinned runner
         shell: pwsh
         run: ./probe/compare.ps1
+      - name: Test rules_rs workspace inheritance with the same pin
+        shell: pwsh
+        run: |
+          bazel --ignore_all_rc_files --output_base=C:/b --windows_enable_symlinks test --host_platform=//rs/platforms:x86_64-pc-windows-msvc --platforms=//rs/platforms:x86_64-pc-windows-msvc --spawn_strategy=local --test_output=errors //rs/private/package_inheritance_fixture:inheritance_test

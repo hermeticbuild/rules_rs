@@ -7,6 +7,8 @@ fn main() {
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     assert_eq!(fs::canonicalize(&cwd).unwrap(), fs::canonicalize(&manifest).unwrap());
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let stamp = PathBuf::from(env::var_os("PROBE_STAMP").unwrap());
+    assert_eq!(fs::read_to_string(&stamp).unwrap().trim(), "mixed-input-root-stamp");
     let cc = env::var_os("PROBE_CL").unwrap();
     let object = out.join("probe.obj");
     let status = Command::new(&cc).args(["/nologo", "/c", "/TC", "probe.c"])
@@ -19,9 +21,15 @@ fn main() {
         Err(err) if err.kind() == io::ErrorKind::NotFound => "missing",
         Err(err) => panic!("license read failed: {err}"),
     };
-    let report = format!("layout={layout} cwd={} cwd_utf16={} compiler={} object_bytes={} parent_license={license}",
-        cwd.display(), cwd.as_os_str().to_string_lossy().encode_utf16().count(), PathBuf::from(cc).display(), bytes.len());
+    let length = cwd.as_os_str().to_string_lossy().encode_utf16().count();
+    let report = format!("layout={layout} cwd={} cwd_utf16={length} compiler={} object_bytes={} coff=AMD64 parent_license={license} execpath_stamp=read stamp_path={}",
+        cwd.display(), PathBuf::from(cc).display(), bytes.len(), stamp.display());
     println!("cargo:warning={report}");
     fs::write(out.join("layout.txt"), &report).unwrap();
-    assert_eq!(license, if layout == "workspace" { "read" } else { "missing" }, "{report}");
+    match layout.as_str() {
+        "compact" => { assert_eq!(license, "missing"); assert_eq!(length, 173); }
+        "scoped" => { assert_eq!(license, "read"); assert_eq!(length, 188); }
+        "wide" => { assert_eq!(license, "read"); assert_eq!(length, 279); }
+        _ => panic!("unexpected layout: {layout}"),
+    }
 }

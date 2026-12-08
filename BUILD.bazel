@@ -3,6 +3,8 @@ load("@package_metadata//purl:purl.bzl", "purl")
 load("@package_metadata//rules:package_metadata.bzl", "package_metadata")
 
 # gazelle:map_kind bzl_library bzl_library @bazel_lib//:bzl_library.bzl
+exports_files(["layout-stamp.txt"])
+
 package_metadata(
     name = "package_metadata",
     purl = purl.bazel(

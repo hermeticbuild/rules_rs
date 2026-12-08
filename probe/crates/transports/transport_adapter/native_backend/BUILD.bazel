@@ -1,27 +1,51 @@
 load("//rs:cargo_build_script.bzl", "cargo_build_script")
 
 config_setting(
-    name = "workspace",
-    define_values = {"layout": "workspace"},
+    name = "compact",
+    define_values = {"layout": "compact"},
 )
+
+config_setting(
+    name = "wide",
+    define_values = {"layout": "wide"},
+)
+
+STAMP = "$(execpath //:layout-stamp.txt)"
 
 cargo_build_script(
     name = "probe",
     srcs = ["build.rs"],
     build_script_env = select({
-        ":workspace": {"PROBE_LAYOUT": "workspace"},
-        "//conditions:default": {"PROBE_LAYOUT": "compact"},
+        ":compact": {
+            "PROBE_LAYOUT": "compact",
+            "PROBE_STAMP": STAMP,
+        },
+        ":wide": {
+            "PROBE_LAYOUT": "wide",
+            "PROBE_STAMP": STAMP,
+        },
+        "//conditions:default": {
+            "PROBE_LAYOUT": "scoped",
+            "PROBE_STAMP": STAMP,
+        },
     }),
     crate_root = "build.rs",
     data = [
         "probe.c",
-        "//probe/crates/transports/transport_adapter:LICENSE",
-    ],
-    edition = "2021",
-    preserve_workspace_layout = select({
-        ":workspace": True,
-        "//conditions:default": False,
+        "//:layout-stamp.txt",
+    ] + select({
+        ":compact": ["//probe/crates/transports/transport_adapter:LICENSE"],
+        "//conditions:default": [],
     }),
+    edition = "2021",
     use_cc_toolchain = 1,
     use_default_shell_env = 1,
+    workspace_files = select({
+        ":compact": [],
+        ":wide": [
+            "//probe/crates/transports/transport_adapter:LICENSE",
+            "//:layout-stamp.txt",
+        ],
+        "//conditions:default": ["//probe/crates/transports/transport_adapter:LICENSE"],
+    }),
 )
