@@ -1,4 +1,6 @@
+load("@bazel_skylib//lib:paths.bzl", "paths")
 load(":cargo_toml_utils.bzl", "cargo_toml_is_proc_macro")
+load(":cargo_workspace_graph.bzl", "relative_to_workspace")
 load(":select_utils.bzl", "compute_select", "platform_label")
 load(":semver.bzl", "parse_full_version")
 
@@ -49,31 +51,130 @@ def _exclude_deps_from_features(features):
     return [f for f in features if not f.startswith("dep:")]
 
 _INHERITABLE_PACKAGE_FIELDS = [
-    "version",
-    "edition",
     "authors",
     "description",
+    "edition",
     "homepage",
-    "repository",
     "license",
-    # TODO(zbarsky): Do we need to fixup the path for readme and license_file?
-    "license_file",
-    "rust-version",
+    "license-file",
     "readme",
+    "repository",
+    "rust-version",
+    "version",
 ]
 
-def inherit_workspace_package_fields(cargo_toml, workspace_cargo_toml):
-    workspace_package = workspace_cargo_toml.get("workspace", {}).get("package")
-    if not workspace_package:
-        return cargo_toml
+def _package_readme(package, package_dir):
+    readme = package.get("readme")
+    if readme == True:
+        readme = "README.md"
+    elif readme == False:
+        readme = ""
+    elif readme == None:
+        readme = ""
+        for candidate in ["README.md", "README.txt", "README"]:
+            if package_dir.get_child(candidate).exists:
+                readme = candidate
+                break
+    return readme
 
-    crate_package = cargo_toml["package"]
+def inherit_workspace_package_fields(rctx, cargo_toml, workspace_cargo_toml, workspace_dir, package_dir, source_root = ".", generated_build_files = {}):
+    """Resolve inherited fields and return the original files that need Bazel input labels."""
+    files = {}
+    workspace_package = workspace_cargo_toml.get("workspace", {}).get("package", {})
+    crate_package = dict(cargo_toml["package"])
     for field in _INHERITABLE_PACKAGE_FIELDS:
         value = crate_package.get(field)
-        if type(value) == "dict" and value.get("workspace") == True:
-            crate_package[field] = workspace_package.get(field)
+        if type(value) != "dict" or value.get("workspace") != True:
+            continue
 
-    return cargo_toml
+        if field == "readme":
+            inherited = _package_readme(workspace_package, workspace_dir)
+            if not inherited:
+                fail("Missing workspace.package.readme")
+        else:
+            if field not in workspace_package:
+                fail("Missing workspace.package." + field)
+            inherited = workspace_package[field]
+
+        if field not in ["readme", "license-file"]:
+            crate_package[field] = inherited
+            continue
+
+        source = workspace_dir.get_child(inherited)
+        root = rctx.path(source_root)
+        if not paths.starts_with(str(source), str(root)) or (source.exists and not paths.starts_with(str(source.realpath), str(root.realpath))):
+            fail("workspace.package.%s resolves outside the source checkout: %s" % (field, inherited))
+        crate_package[field] = relative_to_workspace(source, package_dir)
+
+        # Cargo exposes the declared README path even when the file is absent.
+        if field == "readme" and not source.exists:
+            continue
+        if not source.exists or source.is_dir:
+            fail("workspace.package.%s must name a file: %s" % (field, source))
+        owner = _owning_build_file(root, source, generated_build_files)
+        if owner.exists and owner not in generated_build_files:
+            # A label in this package would evaluate the upstream BUILD file.
+            crate_package[field] = _copy_inherited_file(rctx, package_dir, source, field)
+        else:
+            files[source] = crate_package[field]
+    return dict(cargo_toml, package = crate_package), files
+
+def _copy_inherited_file(rctx, package_dir, source, field):
+    stem = "_rules_rs_inherited_" + field.replace("-", "_")
+
+    # readdir includes dangling symlinks. Fold case for case-insensitive filesystems.
+    occupied = {entry.basename.lower(): True for entry in package_dir.readdir()}
+    for index in range(len(occupied) + 1):
+        name = stem if index == 0 else "%s_%s" % (stem, index)
+        if name not in occupied:
+            # A nested file cannot be shadowed by a generated crate target of the same name.
+            copy_path = name + "/" + field
+            rctx.template(package_dir.get_child(copy_path), source, executable = False)
+            return copy_path
+    fail("Could not allocate an inherited file in %s" % package_dir)
+
+def _owning_build_file(root, source, generated_build_files):
+    directory = source.dirname
+    for _ in range(len(str(directory).split("/")) + 1):
+        for filename in ["BUILD.bazel", "BUILD"]:
+            build = directory.get_child(filename)
+            if build in generated_build_files or build.exists:
+                return build
+        if directory == root:
+            return root.get_child("BUILD.bazel")
+        directory = directory.dirname
+    fail("Cannot find the Bazel package for %s" % source)
+
+def write_inherited_file_inputs(rctx, files_by_build, source_root = "."):
+    """Declare inherited files after all generated Bazel package boundaries exist."""
+    additions = {}
+    file_labels = {}
+    root = rctx.path(source_root)
+    for member_build, files in files_by_build.items():
+        if not files:
+            continue
+        labels = []
+        for source in files:
+            if source not in file_labels:
+                owner = _owning_build_file(root, source, files_by_build)
+                filename = paths.relativize(str(source), str(owner.dirname))
+                package = relative_to_workspace(owner.dirname, rctx.path("."))
+                target = owner.basename + "/workspace_files/" + filename
+                additions.setdefault(owner, []).append(
+                    "filegroup(name = %r, srcs = [%r], visibility = [\"//:__subpackages__\"])" % (target, ":" + filename),
+                )
+                file_labels[source] = "//%s:%s" % ("" if package == "." else package, target)
+            labels.append(file_labels[source])
+        additions.setdefault(member_build, []).append(
+            "filegroup(name = \"Cargo.toml/workspace_files\", srcs = %r)" % sorted(depset(labels).to_list()),
+        )
+    for build, rules in additions.items():
+        content = ""
+        if build.exists:
+            if not paths.starts_with(str(build.realpath), str(root.realpath)):
+                fail("BUILD file resolves outside the checkout: %s" % build)
+            content = rctx.read(build)
+        rctx.file(build, content + "\n" + "\n".join(rules) + "\n", executable = False)
 
 def package_version(package):
     """Returns the `[package]` version of a decoded Cargo.toml, or Cargo's default `0.0.0`."""
@@ -91,17 +192,7 @@ def cargo_build_file_values(rctx, cargo_toml, gen_binaries, package_path = "", g
     version = package_version(package)
     parsed_version = parse_full_version(version)
 
-    readme = package.get("readme")
-    if readme == True:
-        readme = "README.md"
-    elif readme == False:
-        readme = ""
-    elif readme == None:
-        readme = ""
-        for candidate in ["README.md", "README.txt", "README"]:
-            if package_dir.get_child(candidate).exists:
-                readme = candidate
-                break
+    readme = _package_readme(package, package_dir)
 
     cargo_toml_env_vars = {
         "CARGO_PKG_VERSION": version,
@@ -115,7 +206,7 @@ def cargo_build_file_values(rctx, cargo_toml, gen_binaries, package_path = "", g
         "CARGO_PKG_HOMEPAGE": package.get("homepage", ""),
         "CARGO_PKG_REPOSITORY": package.get("repository", ""),
         "CARGO_PKG_LICENSE": package.get("license", ""),
-        "CARGO_PKG_LICENSE_FILE": package.get("license_file", ""),
+        "CARGO_PKG_LICENSE_FILE": package.get("license-file", ""),
         "CARGO_PKG_RUST_VERSION": package.get("rust-version", ""),
         "CARGO_PKG_README": readme,
     }
@@ -200,7 +291,7 @@ _RUST_CRATE_MACRO_CALL = """{indent}rust_crate(
 {indent}    data = [
 {indent}        {data}
 {indent}    ],
-{extra_compile_data_attr}{indent}    crate_features = {crate_features},
+{extra_compile_data_attr}{inherited_file_paths_attr}{indent}    crate_features = {crate_features},
 {indent}    triples = {triples},
 {indent}    conditional_crate_features = {conditional_crate_features},
 {indent}    crate_root = {crate_root},
@@ -278,6 +369,7 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
         conditional_link_deps = " + " + conditional_link_deps if conditional_link_deps else "",
         data = list_indent.join(['"%s"' % str(d) for d in attr.data]),
         extra_compile_data_attr = extra_compile_data_attr,
+        inherited_file_paths_attr = "%s    inherited_file_paths = %s,\n" % (indent, values["inherited_file_paths"]) if values.get("inherited_file_paths") else "",
         crate_features = repr(sorted(crate_features)),
         triples = repr(attr.crate_features_select.keys()),
         conditional_crate_features = repr(conditional_crate_features),

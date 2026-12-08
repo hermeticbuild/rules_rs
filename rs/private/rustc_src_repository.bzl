@@ -14,7 +14,7 @@ load(
     "split_lockfile_packages",
     "workspace_dep_data",
 )
-load("//rs/private:repository_utils.bzl", "cargo_build_file_values", "inherit_workspace_package_fields", "render_rust_crate_call")
+load("//rs/private:repository_utils.bzl", "cargo_build_file_values", "inherit_workspace_package_fields", "render_rust_crate_call", "write_inherited_file_inputs")
 load("//rs/private:rust_repository_utils.bzl", "RUST_SRC_REPOSITORY_ATTR", "download_rust_src", "rustc_src_archive")
 
 _SOURCE_ROOT = "src"
@@ -133,9 +133,19 @@ def _crate_name(package_name, values):
         return values["crate_name"]
     return repr(package_name.replace("-", "_"))
 
-def _cargo_build_values(rctx, bazel_package, workspace_cargo_toml, target_name):
+def _cargo_build_values(rctx, bazel_package, workspace_cargo_toml, target_name, files_by_build):
     cargo_toml = toml.decode_file(rctx, paths.join(bazel_package, "Cargo.toml"))
-    cargo_toml = inherit_workspace_package_fields(cargo_toml, workspace_cargo_toml)
+    cargo_toml, files = inherit_workspace_package_fields(
+        rctx,
+        cargo_toml,
+        workspace_cargo_toml,
+        rctx.path(paths.join(_SOURCE_ROOT, "library")),
+        rctx.path(bazel_package),
+        source_root = _SOURCE_ROOT,
+        generated_build_files = files_by_build,
+    )
+    if files:
+        files_by_build[rctx.path(paths.join(bazel_package, "BUILD.bazel"))] = files
     package = cargo_toml["package"]
     cargo = cargo_build_file_values(
         rctx,
@@ -150,6 +160,8 @@ def _cargo_build_values(rctx, bazel_package, workspace_cargo_toml, target_name):
         "purl": repr("pkg:cargo/%s@%s" % (package["name"], package["version"])),
         "version": repr(package["version"]),
     }
+    if files:
+        values["inherited_file_paths"] = repr(files.values())
     return struct(
         bazel_metadata = cargo.bazel_metadata,
         values = values,
@@ -178,6 +190,17 @@ def _source_bazel_package(package, workspace_root):
     if not package_dir.startswith(("library/", "vendor/")) or ".." in package_dir.split("/"):
         fail("rustc-src package manifest is outside library/ and vendor/: %s" % manifest_path)
     return paths.join(_SOURCE_ROOT, package_dir)
+
+def _prune_rustc_src(rctx, files_by_build):
+    root = rctx.path(_SOURCE_ROOT)
+    keep = {"library": True, "vendor": True}
+    for files in files_by_build.values():
+        for source in files:
+            for path, base in [(source, root), (source.realpath, root.realpath)]:
+                keep[paths.relativize(str(path), str(base)).split("/")[0]] = True
+    for path in root.readdir():
+        if path.basename not in keep:
+            rctx.delete(path)
 
 def _workspace_cargo_metadata(cargo_metadata):
     packages = cargo_metadata["packages"]
@@ -216,16 +239,18 @@ source_stdlib(
 )
 """,
     ]
-    rustc_srcs = _generate_source_stdlib_build_files(rctx, root_build)
+    files_by_build = {}
+    rustc_srcs = _generate_source_stdlib_build_files(rctx, root_build, files_by_build)
     root_build.extend([
         _srcs_filegroup('glob(["library/**"], exclude = ["library/vendor/**"]) + %s' % repr(rustc_srcs)),
         _rustc_srcs_filegroup(),
     ])
     rctx.file(paths.join(_SOURCE_ROOT, "BUILD.bazel"), "\n".join(root_build))
+    write_inherited_file_inputs(rctx, files_by_build, source_root = _SOURCE_ROOT)
 
     return rctx.repo_metadata(reproducible = True)
 
-def _generate_source_stdlib_build_files(rctx, root_build):
+def _generate_source_stdlib_build_files(rctx, root_build, files_by_build):
     library = rctx.path(_SOURCE_ROOT + "/library")
     manifest = library.get_child("Cargo.toml")
     result = rctx.execute(
@@ -301,6 +326,12 @@ def _generate_source_stdlib_build_files(rctx, root_build):
 
     crate_packages = set()
 
+    # Ownership must include packages whose BUILD files will be written later.
+    generated_packages = [_SOURCE_ROOT] + dep_data_by_package.keys() + [p["bazel_package"] for p in source_packages]
+    generated_packages.extend([paths.join(_SOURCE_ROOT, directory) for directory in _SOURCE_PACKAGE_DIRS.values()])
+    for directory in generated_packages:
+        files_by_build[rctx.path(paths.join(directory, "BUILD.bazel"))] = {}
+
     def write_crate(package, bazel_package, crate_attr):
         name = package["name"]
         crate_packages.add(bazel_package)
@@ -313,7 +344,7 @@ alias(
             actual = _target_label(bazel_package, name),
             fq = fq_crate(name, package["version"]),
         ))
-        cargo = _cargo_build_values(rctx, bazel_package, workspace_cargo_toml, name)
+        cargo = _cargo_build_values(rctx, bazel_package, workspace_cargo_toml, name, files_by_build)
         rctx.file(paths.join(bazel_package, "BUILD.bazel"), _render_crate_build_file(crate_attr, cargo))
 
     for package in workspace_cargo_metadata["packages"]:
@@ -347,9 +378,7 @@ alias(
             rctx.file(paths.join(bazel_package, "BUILD.bazel"), _srcs_filegroup())
             crate_packages.add(bazel_package)
 
-    for path in rctx.path(_SOURCE_ROOT).readdir():
-        if path.basename not in ["library", "vendor"]:
-            rctx.delete(path)
+    _prune_rustc_src(rctx, files_by_build)
     rctx.file(paths.join(_SOURCE_ROOT, "platforms.bzl"), "RESOLVED_PLATFORMS = []\n")
     return sorted([_target_label(package, "srcs") for package in crate_packages])
 

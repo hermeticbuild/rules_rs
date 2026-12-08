@@ -42,6 +42,7 @@ def rust_crate(
         binaries,
         use_legacy_rules_rust_platforms,
         extra_compile_data = [],
+        inherited_file_paths = [],
         rustc_env = {},
         skip_deps_verification = False,
         crate_visibility = ["//visibility:public"]):
@@ -72,7 +73,9 @@ def rust_crate(
 
     # CARGO_MANIFEST_PATH is derived via `$(execpath :Cargo.toml)`, and execpath only expands labels
     # the target depends on directly, so specify it here even though the ** glob above covers it
-    compile_data = ["Cargo.toml", name + "_compile_data"] + extra_compile_data
+    crate_data = ["Cargo.toml", name + "_compile_data"] + extra_compile_data
+    workspace_files = [":Cargo.toml/workspace_files"] if inherited_file_paths else []
+    compile_data = crate_data + workspace_files
 
     srcs = native.glob(
         include = ["**/*.rs"],
@@ -97,7 +100,8 @@ def rust_crate(
             crate_name = "build_script_build",
             crate_root = build_script,
             links = links,
-            data = compile_data + build_script_data,
+            data = crate_data + build_script_data,
+            workspace_files = workspace_files,
             link_deps = deps,
             build_script_env = build_script_env,
             allow_build_script_to_detect_nonhermetic_paths = allow_build_script_to_detect_nonhermetic_paths,
@@ -114,7 +118,6 @@ def rust_crate(
             tags = build_script_target_tags + ["manual"],
             version = version,
         )
-
         if conditional_crate_features:
             branches = {}
 
