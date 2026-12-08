@@ -3,3 +3,5 @@ name = "alpha"
 version = "1.0.0"
 edition = "2021"
 description.workspace = true
+license-file.workspace = true
+readme.workspace = true

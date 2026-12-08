@@ -2,7 +2,7 @@
 set -euo pipefail
 
 package=$(dirname "$(realpath "$0")")
-rules_rs=$(cd "$package/../../.." && pwd)
+rules_rs=$(cd "$package/../.." && pwd)
 cargo=$(realpath "$1")
 host=$("$cargo" -vV | sed -n 's/^host: //p')
 cd "$TEST_TMPDIR"
@@ -10,6 +10,8 @@ unset TEST_TMPDIR
 
 # Both Cargo workspaces must be discovered in one Git revision.
 cp -R "$package/source" source
+cp "$package/build.rs" source/alpha/member/
+cp "$package/build.rs" source/bravo-member/
 git -C source -c init.templateDir= init -q
 git -C source add .
 git -C source -c user.name=fixture -c user.email=fixture@example.invalid \

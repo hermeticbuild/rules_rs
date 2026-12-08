@@ -4,3 +4,5 @@ version = "1.0.0"
 edition = "2021"
 workspace = "../bravo"
 description.workspace = true
+license-file.workspace = true
+readme.workspace = true

@@ -1,0 +1,27 @@
+load("@platforms//host:constraints.bzl", "HOST_CONSTRAINTS")
+load("@rules_rust//cargo:cargo_toolchain.bzl", "cargo_toolchain_alias")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+# The local test runs Cargo on this machine even when CI builds for a remote platform.
+cargo_toolchain_alias(
+    name = "host_cargo",
+    exec_compatible_with = HOST_CONSTRAINTS,
+)
+
+sh_test(
+    name = "from_cargo_test",
+    size = "medium",
+    srcs = ["from_cargo_test.sh"],
+    args = ["$(rootpath :host_cargo)"],
+    data = [
+        "build.rs",
+        "inheritance_test.rs",
+        ":host_cargo",
+        "@rules_rs//rs:extensions",
+    ] + glob(["source/**"]),
+    env_inherit = [
+        "PATH",
+        "USE_BAZEL_VERSION",
+    ],
+    local = True,
+)
