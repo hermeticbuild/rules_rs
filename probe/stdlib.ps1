@@ -2,15 +2,18 @@ $ErrorActionPreference = 'Stop'
 $startup = @('--ignore_all_rc_files', '--output_base=C:/b', '--windows_enable_symlinks')
 $flags = @('--host_platform=//rs/platforms:x86_64-pc-windows-msvc', '--platforms=//rs/platforms:x86_64-pc-windows-msvc', '--spawn_strategy=local')
 $target = '@rustc_src_1_92_0//src:rust_std'
-$graph = bazel @startup aquery @flags --output=jsonproto --include_artifacts=false --include_commandline=false "mnemonic(CargoBuildScriptRun, deps($target))" | ConvertFrom-Json
+$graph = bazel @startup aquery @flags --output=jsonproto --include_artifacts=false "mnemonic(CargoBuildScriptRun, deps($target))" | ConvertFrom-Json
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
+$cwdCount = 0
 foreach ($action in $graph.actions) {
-    $cwd = ($action.environmentVariables | Where-Object name -eq 'CARGO_MANIFEST_DIR').value
+    $cwd = ($action.environmentVariables | Where-Object key -eq 'CARGO_MANIFEST_DIR').value
     if ($cwd) {
+        $cwdCount++
         $abs = [IO.Path]::GetFullPath("C:/b/execroot/_main/$cwd")
         Write-Host "stdlib build-script cwd=$abs utf16=$($abs.Length)"
     }
 }
+if ($cwdCount -eq 0) { throw 'No build-script working directories in the stdlib graph' }
 bazel @startup build @flags --verbose_failures $target
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $files = bazel @startup cquery @flags --output=files $target

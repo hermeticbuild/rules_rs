@@ -22,7 +22,7 @@ Get-Content $report -ErrorAction Stop
 foreach ($owner in 'consumer','upstream') {
     $actions = bazel @startup aquery @flags "--define=stamp_owner=$owner" --output=jsonproto --include_artifacts=false "mnemonic(CargoBuildScriptRun, $gitTarget)" | ConvertFrom-Json
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
-    $cwd = ($actions.actions.environmentVariables | Where-Object name -eq 'CARGO_MANIFEST_DIR').value
+    $cwd = ($actions.actions.environmentVariables | Where-Object key -eq 'CARGO_MANIFEST_DIR').value
     if (-not $cwd) { throw "missing analyzed cwd for $owner" }
     $abs = [IO.Path]::GetFullPath("C:/b/execroot/_main/$cwd")
     Write-Host "Git stamp owner=$owner analyzed_cwd=$abs utf16=$($abs.Length)"
