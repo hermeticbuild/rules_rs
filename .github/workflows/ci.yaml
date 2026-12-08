@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 2
+          fetch-depth: 4
       - name: Read a parent license and a root stamp with the pinned runner
         shell: pwsh
         run: ./probe/compare.ps1
@@ -25,7 +25,7 @@ jobs:
           bazel --ignore_all_rc_files --output_base=C:/u --windows_enable_symlinks test --host_platform=//rs/platforms:x86_64-pc-windows-msvc --platforms=//rs/platforms:x86_64-pc-windows-msvc --spawn_strategy=local --test_arg=--nocapture --test_output=errors //rs/private/package_inheritance_fixture:inheritance_test
           $result = $LASTEXITCODE
           Pop-Location
-          $original = [IO.File]::ReadAllBytes('C:/u/external/+fixtures+inheritance_source/a/README.txt')
+          $original = [IO.File]::ReadAllBytes('C:/u/external/+inheritance_source+inheritance_source/a/README.txt')
           $checkedOut = [IO.File]::ReadAllBytes('C:/u/external/+fixtures+inheritance_checkout/a/README.txt')
           Write-Host "Original fixture bytes: $( [Convert]::ToHexString($original) ) -> clone: $( [Convert]::ToHexString($checkedOut) )"
           if ($result -eq 0 -or $original[-2] -eq 13 -or $checkedOut[-2] -ne 13 -or $checkedOut[-1] -ne 10) { throw 'Original CRLF failure was not reproduced' }
