@@ -136,6 +136,28 @@ Use `cargo_config_toml` to configure custom Cargo registries such as Artifactory
 
 A closure that supplies `crate.from_cargo(cargo_config = ...)` uses its own configuration file instead. Only the root module's `crate.config` applies globally; `crate.config` tags in dependency modules are ignored.
 
+### Cargo feature variants
+
+Set `root_features` on `crate.from_cargo` to resolve from specific workspace
+members and features, for example `root_features = {"app": ["default", "tls"]}`.
+Use an empty list to request no features on a member. The
+resolver follows transitive dependencies and the selected roots' dev
+dependencies. Feature resolution still unifies host and target dependency
+kinds per platform, so workspaces that need Cargo's separate feature sets
+for those kinds should keep their Cargo checks.
+
+To build a powerset, set `feature_powerset = {"app": ["default", "tls"]}`
+instead. It generates a separate hub for every subset of the listed features,
+with at most six input features. Load `FEATURE_VARIANTS` from
+`@crates//:variants.bzl`. It maps feature tuples to variants with a `name`
+and a `packages` map whose values are the members' `crate_data()` functions.
+
+Define separate Bazel Rust targets for the variants, using each variant's
+resolved dependencies and features. Use `workspace_member_labels` to point
+first-party dependencies to the matching target within each variant, for
+example `{"helper": "//helper:helper_{variant}"}`. The extension replaces
+`{variant}` with the corresponding variant name.
+
 ### Git dependencies
 
 A crate from a GitHub repository is downloaded from `codeload.github.com` through the Bazel downloader, so it honors `--downloader_config` and retries failed requests. On first resolution, rules_rs records each GitHub archive's checksum in `MODULE.bazel.lock`. Later fetches verify that checksum and reuse Bazel's download cache. Commit `MODULE.bazel.lock` to share the pins across machines.

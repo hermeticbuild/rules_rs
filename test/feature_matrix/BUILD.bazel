@@ -1,0 +1,6 @@
+load("@feature_matrix//:variants.bzl", "FEATURE_VARIANTS")
+load("@rules_rust//rust:defs.bzl", "rust_library")
+load("@rules_rust//rust:rust_clippy_test.bzl", "rust_clippy_test")
+load(":fixture.bzl", "matrix_targets")
+
+matrix_targets(FEATURE_VARIANTS, rust_library, rust_clippy_test)

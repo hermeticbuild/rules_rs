@@ -1,0 +1,14 @@
+[package]
+name = "matrix-app"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+matrix-helper = { path = "../helper", optional = true, default-features = false }
+
+[dev-dependencies]
+itoa = "1.0.18"
+
+[features]
+default = ["optional"]
+optional = ["dep:matrix-helper", "matrix-helper/forwarded"]

@@ -82,6 +82,28 @@ use_repo(rules_rust_wasm_bindgen, "rules_rust_wasm_bindgen")
 
 crate = use_extension("@rules_rs//rs:extensions.bzl", "crate")
 
+crate.from_cargo(
+    name = "feature_matrix",
+    cargo_lock = "//feature_matrix:Cargo.lock",
+    cargo_toml = "//feature_matrix:Cargo.toml",
+    feature_powerset = {"matrix-app": [
+        "optional",
+        "default",
+    ]},
+    incompatible_no_root_alias_targets = True,
+    incompatible_no_root_crate_data = True,
+    platform_triples = [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-gnullvm",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-apple-darwin",
+        "x86_64-pc-windows-gnullvm",
+        "x86_64-unknown-linux-gnu",
+    ],
+    workspace_member_labels = {"matrix-helper": "//feature_matrix:helper_{variant}"},
+)
+use_repo(crate, "feature_matrix")
+
 toolchains = use_extension("@rules_rs//rs/toolchains:module_extension.bzl", "toolchains")
 toolchains.toolchain(
     edition = "2024",
