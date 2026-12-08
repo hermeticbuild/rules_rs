@@ -4,7 +4,7 @@ load("//rs/private:git_cargo_workspace_repository.bzl", "git_cargo_workspace_rep
 load("//rs/private:git_crate_metadata_repository.bzl", "git_crate_metadata_repository")
 
 # name, workspace directory, member directory, README declaration, README file.
-_DEEP = "probe/crates/transports/transport_adapter/codegen/backends/windows/metadata/native_helpers"
+_DEEP = "probe/crates/transports/transport_adapter/windows/native_helpers"
 _CASES = [
     ("implicit", "a", "a/crates/member", "", "README.txt"),
     ("boolean", "b", "b/member", "readme = true\n", "README.md"),

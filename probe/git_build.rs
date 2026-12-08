@@ -15,7 +15,7 @@ fn main() {
         assert!(cwd.ends_with(PathBuf::from("_bs.crf").join("m").join("native_backend")), "cwd={cwd:?}");
     } else {
         assert_eq!(stamp.trim(), "upstream-stamp");
-        assert!(cwd.ends_with(PathBuf::from("m").join("probe/crates/transports/transport_adapter/codegen/backends/windows/metadata/native_helpers/native_backend")));
+        assert!(cwd.ends_with(PathBuf::from("m").join("probe/crates/transports/transport_adapter/windows/native_helpers/native_backend")));
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let obj = out.join("probe.obj");

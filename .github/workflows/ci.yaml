@@ -6,6 +6,10 @@ on:
         description: Run the identical legacy consumer with both runner pins
         type: boolean
         default: false
+      git_only:
+        description: Run the Git probe, main-repository controls and inheritance fixture
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -17,15 +21,19 @@ jobs:
       USE_BAZEL_VERSION: 9.3.1
     steps:
       - uses: actions/checkout@v6
-      - name: Compare Git and main-repository layouts
+      - name: Compare stamp ownership for the external Git crate
         shell: pwsh
         run: ./probe/compare.ps1
+      - name: Compare main-repository layouts
+        if: always()
+        shell: pwsh
+        run: ./probe/compare.ps1 -MainRepo
       - name: Exercise all Cargo inheritance cases
         if: always()
         shell: pwsh
         run: bazel --ignore_all_rc_files --output_base=C:/b --windows_enable_symlinks test --host_platform=//rs/platforms:x86_64-pc-windows-msvc --platforms=//rs/platforms:x86_64-pc-windows-msvc --spawn_strategy=local --test_output=all //rs/private/package_inheritance_fixture:inheritance_test
   stdlib:
-    if: ${{ !inputs.stamp_control }}
+    if: ${{ !inputs.stamp_control && !inputs.git_only }}
     runs-on: windows-latest
     timeout-minutes: 40
     strategy:

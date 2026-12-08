@@ -1,3 +1,4 @@
+param([switch]$MainRepo)
 $ErrorActionPreference = 'Stop'
 $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
@@ -14,10 +15,12 @@ Copy-Item 'probe/crates/transports/transport_adapter/BUILD.bazel','probe/crates/
 (Get-Content "$baseMember/BUILD.bazel" -Raw).Replace('//probe/crates/transports/transport_adapter:LICENSE', "//${deepParent}:LICENSE") | Set-Content "$deepMember/BUILD.bazel"
 $startup = @('--ignore_all_rc_files', '--output_base=C:/b', '--windows_enable_symlinks')
 $flags = @('--host_platform=//rs/platforms:x86_64-pc-windows-msvc', '--platforms=//rs/platforms:x86_64-pc-windows-msvc', '--spawn_strategy=local', '--action_env=PROBE_CL', '--action_env=PATH')
-$gitTarget = "@inheritance_checkout//${deepMember}:_bs"
+if (-not $MainRepo) {
+$gitMember = 'probe/crates/transports/transport_adapter/windows/native_helpers/native_backend'
+$gitTarget = "@inheritance_checkout//${gitMember}:_bs"
 bazel @startup build @flags $gitTarget
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-$report = "C:/b/execroot/_main/bazel-out/x64_windows-fastbuild/bin/external/+fixtures+inheritance_checkout/$deepMember/_bs.out_dir/layout.txt"
+$report = "C:/b/execroot/_main/bazel-out/x64_windows-fastbuild/bin/external/+fixtures+inheritance_checkout/$gitMember/_bs.out_dir/layout.txt"
 Get-Content $report -ErrorAction Stop
 foreach ($owner in 'consumer','upstream') {
     $actions = bazel @startup aquery @flags "--define=stamp_owner=$owner" --output=jsonproto --include_artifacts=false "mnemonic(CargoBuildScriptRun, $gitTarget)" | ConvertFrom-Json
@@ -34,6 +37,8 @@ if ($LASTEXITCODE) {
     Write-Host 'Git same-repository distant stamp reproduced process-start error 267'
 } else {
     Get-Content $report
+}
+exit 0
 }
 foreach ($layout in 'compact','scoped','wide') {
     Write-Host "Testing deep member with layout=$layout"
