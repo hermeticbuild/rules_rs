@@ -89,10 +89,13 @@ def _git_cargo_workspace_repository_impl(rctx):
     patch(rctx)
     rctx.delete(rctx.path(".git"))
 
-    workspace_cargo_toml = toml.decode_file(rctx, rctx.attr.workspace_cargo_toml)
+    workspace_manifests = {}
     for dest, inline_content in rctx.attr.build_files.items():
+        workspace_path = rctx.attr.workspace_cargo_tomls.get(dest, rctx.attr.workspace_cargo_toml)
+        if workspace_path not in workspace_manifests:
+            workspace_manifests[workspace_path] = toml.decode_file(rctx, workspace_path)
         content = additive_build_file_contents.get(dest, "") + inline_content
-        _render_build_file(rctx, dest, content, rctx.attr.gen_binaries.get(dest, []), workspace_cargo_toml)
+        _render_build_file(rctx, dest, content, rctx.attr.gen_binaries.get(dest, []), workspace_manifests[workspace_path])
 
     return rctx.repo_metadata(reproducible = True)
 
@@ -114,6 +117,9 @@ git_cargo_workspace_repository = repository_rule(
         "build_files": attr.string_dict(mandatory = True),
         "gen_binaries": attr.string_list_dict(default = {}),
         "workspace_cargo_toml": attr.string(default = "Cargo.toml"),
+        "workspace_cargo_tomls": attr.string_dict(
+            doc = "Owning workspace manifests, keyed by destination BUILD file.",
+        ),
         "patch_args": attr.string_list(default = []),
         "patches": attr.label_list(default = []),
         "patch_strip": attr.int(default = 0),

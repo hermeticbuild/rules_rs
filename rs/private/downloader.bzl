@@ -194,6 +194,8 @@ def download_metadata_for_git_crates(mctx, state):
             ),
         ), clone_dir)
 
-        # TODO(zbarsky): Honor each package's workspace_cargo_toml when a clone contains multiple workspaces.
-        manifest = clone_dir.get_child(packages[0]["annotation"].workspace_cargo_toml)
-        _read_git_cargo_tomls(mctx, packages, manifest)
+        packages_by_manifest = {}
+        for package in packages:
+            packages_by_manifest.setdefault(package["annotation"].workspace_cargo_toml, []).append(package)
+        for workspace_cargo_toml, members in packages_by_manifest.items():
+            _read_git_cargo_tomls(mctx, members, clone_dir.get_child(workspace_cargo_toml))
