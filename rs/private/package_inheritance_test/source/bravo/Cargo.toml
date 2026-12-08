@@ -1,0 +1,6 @@
+[workspace]
+members = ["../bravo-member"]
+resolver = "2"
+
+[workspace.package]
+description = "Bravo workspace"
