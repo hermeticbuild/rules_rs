@@ -2,7 +2,7 @@
 set -euo pipefail
 
 package=$(dirname "$(realpath "$0")")
-rules_rs=$(cd "$package/../../.." && pwd)
+rules_rs=$(cd "$package/../.." && pwd)
 cargo=$(realpath "$1")
 host=$("$cargo" -vV | sed -n 's/^host: //p')
 cd "$TEST_TMPDIR"
