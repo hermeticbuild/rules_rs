@@ -1,0 +1,1 @@
+Extra compile data for crate.annotation(compile_data = ...).
