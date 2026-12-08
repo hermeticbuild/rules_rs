@@ -103,7 +103,7 @@ def cargo_build_file_values(rctx, cargo_toml, gen_binaries, package_path = "", g
                 readme = candidate
                 break
 
-    license_file = package.get("license-file", package.get("license_file", ""))
+    license_file = package.get("license-file")
 
     cargo_toml_env_vars = {
         "CARGO_PKG_VERSION": version,
