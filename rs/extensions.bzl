@@ -196,6 +196,20 @@ def _watch_files(mctx, files):
         for file in files:
             mctx.watch(file)
 
+def _watch_cargo_example_paths(mctx, packages):
+    directories = [
+        mctx.path(package["manifest_path"]).dirname.get_child("examples")
+        for package in packages
+    ]
+    _watch_files(mctx, directories)
+    for directory in directories:
+        if directory.is_dir:
+            for entry in directory.readdir():
+                if entry.is_dir:
+                    # Cargo discovers examples/<name>/main.rs as well as
+                    # examples/<name>.rs. Only watch directory entries.
+                    entry.readdir()
+
 def _generate_hub_and_spokes(mctx, hub, platforms, cargo_path, suggested_annotation_snippet_paths, git_repos, facts):
     cfg = hub.cfg
     hub_name = cfg.name
@@ -229,6 +243,7 @@ def _generate_hub_and_spokes(mctx, hub, platforms, cargo_path, suggested_annotat
 
     # Workspace members and path dependencies can change without a Cargo.lock edit.
     _watch_files(mctx, [cfg.cargo_toml, cfg.cargo_lock] + split_packages.manifest_paths)
+    _watch_cargo_example_paths(mctx, cargo_metadata["packages"])
 
     mctx.report_progress("Computing dependencies and features")
 

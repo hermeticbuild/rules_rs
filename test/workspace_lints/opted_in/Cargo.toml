@@ -3,5 +3,18 @@ name = "opted_in"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+default = ["library-example"]
+library-example = []
+
+[dev-dependencies]
+opted-out = { package = "opted_out", path = "../opted_out" }
+
+[[example]]
+name = "support"
+path = "examples/util.rs"
+crate-type = ["rlib"]
+required-features = ["library-example"]
+
 [lints]
 workspace = true
