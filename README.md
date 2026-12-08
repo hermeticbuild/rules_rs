@@ -351,7 +351,21 @@ register_toolchains(
 ```
 
 Keep `@default_rust_toolchains` available through `use_repo` for the Rustfmt and
-rust-analyzer registrations above.
+rust-analyzer registrations above, or declare them in your own package with
+`declare_rustfmt_toolchains` and `declare_rust_analyzer_toolchains` (using
+versions provisioned by `toolchains.toolchain(...)`):
+
+```bzl
+load("@rules_rs//rs/toolchains:declare_rustfmt_toolchains.bzl", "declare_rustfmt_toolchains")
+
+declare_rustfmt_toolchains(
+    version = "1.92.0",
+    rustfmt_version = "1.92.0",
+    edition = "2024",
+    execs = ["x86_64-unknown-linux-gnu"],
+)
+```
+
 Override `rustc_lib`, `rust_doc`, `cargo`, `clippy_driver`, `cargo_clippy`,
 `rust_objcopy`, `rust_lld`, `bpf_linker`, or `rust_std` when necessary.
 A `genrule` that runs `$(CARGO)` can list
