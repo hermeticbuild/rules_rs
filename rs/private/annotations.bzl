@@ -1,4 +1,5 @@
 load("@bazel_skylib//lib:structs.bzl", "structs")
+load(":select_utils.bzl", "is_config_setting_label")
 
 def _crate_annotation(
         additive_build_file = None,
@@ -164,8 +165,24 @@ def _annotation_values(annotation):
         values.pop(field, None)
     return values
 
-def _merge_annotation_select(selects, annotation, crate, version, cfg_name):
+def _select_key(key, crate, is_root_module):
+    if not key.startswith("//"):
+        return key
+
+    # The key ends up in a select() inside the crate's own repository, where a
+    # repository-relative label would point into that repository.
+    if is_root_module:
+        return "@@" + key
+    fail("crate.annotation_select for %s: config_setting %s must name its repository, such as @my_module%s" % (crate, key, key))
+
+def _merge_annotation_select(selects, annotation, crate, version, cfg_name, is_root_module):
     selected_values = _annotation_values(annotation)
+    keys = [_select_key(key, crate, is_root_module) for key in annotation.triples]
+    config_settings = [key for key in keys if is_config_setting_label(key)]
+    if config_settings and selected_values.get("crate_features"):
+        # Features are resolved per platform triple when the module extension
+        # runs, before any config_setting can be evaluated.
+        fail("crate.annotation_select for %s: crate_features cannot be selected on config_setting %s" % (crate, config_settings[0]))
     for field, select_field in _SELECTABLE_ANNOTATION_FIELDS.items():
         value = selected_values.get(field)
         if not value:
@@ -176,7 +193,7 @@ def _merge_annotation_select(selects, annotation, crate, version, cfg_name):
         # dictionaries so wildcard and exact selections can compose by key.
         selected_value = dict(value) if field == "build_script_env" else [str(item) for item in value]
         platform_values = dict(selects.get(select_field, {}))
-        for triple in annotation.triples:
+        for triple in keys:
             if triple in platform_values:
                 fail("Duplicate crate.annotation_select for %s version %s triple %s field %s in repo %s" % (crate, version, triple, field, cfg_name))
             platform_values[triple] = selected_value
@@ -254,7 +271,7 @@ def build_annotation_map(mod, cfg_name, platform_triples):
         version_key = annotation.version or "*"
         crate_map = annotations.setdefault(annotation.crate, {})
         entry = crate_map.setdefault(version_key, _annotation_entry())
-        _merge_annotation_select(entry["selects"], annotation, annotation.crate, version_key, cfg_name)
+        _merge_annotation_select(entry["selects"], annotation, annotation.crate, version_key, cfg_name, getattr(mod, "is_root", False))
 
     for crate_map in annotations.values():
         wildcard_entry = crate_map.get("*")

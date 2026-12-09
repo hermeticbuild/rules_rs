@@ -1,3 +1,5 @@
+load("@rules_rust//rust:defs.bzl", "rust_common")
+
 def _verify_alias_impl(ctx):
     actual = ctx.attr.aliases.get(ctx.attr.expected_label)
     if actual != ctx.attr.expected_alias:
@@ -116,3 +118,24 @@ def verify_crate_feature_present(name, dep_data, expected):
         items = sorted(items),
         expected = expected,
     )
+
+def _verify_crate_dep_present_impl(ctx):
+    deps = [
+        dep.crate_info.name
+        for dep in ctx.attr.crate[rust_common.crate_info].deps.to_list()
+        if dep.crate_info
+    ]
+    if ctx.attr.expected not in deps:
+        fail("Expected %r in the deps of %s, got %r" % (ctx.attr.expected, ctx.attr.crate.label, sorted(deps)))
+
+    out = ctx.actions.declare_file(ctx.label.name + ".txt")
+    ctx.actions.write(out, "ok\n")
+    return [DefaultInfo(files = depset([out]))]
+
+verify_crate_dep_present = rule(
+    implementation = _verify_crate_dep_present_impl,
+    attrs = {
+        "crate": attr.label(mandatory = True, providers = [rust_common.crate_info]),
+        "expected": attr.string(mandatory = True),
+    },
+)

@@ -1,7 +1,7 @@
 load("@bazel_skylib//lib:paths.bzl", "paths")
 load(":cargo_toml_utils.bzl", "cargo_toml_is_proc_macro")
 load(":cargo_workspace_graph.bzl", "relative_to_workspace")
-load(":select_utils.bzl", "compute_select", "platform_label")
+load(":select_utils.bzl", "compute_select", "is_config_setting_label", "platform_label")
 load(":semver.bzl", "parse_full_version")
 
 # Bazel 8 does not define attr.label_list_dict.
@@ -17,35 +17,58 @@ def _format_branches(branches):
         ",\n        ".join(['"%s": %s' % branch for branch in branches])
     )
 
+def _split_config_setting_keys(platform_items):
+    """Splits select keys into platform triples and config_setting labels.
+
+    A config_setting, such as one gated on a flag, neither specializes nor is
+    specialized by a platform's config_setting. Both can match at once, so
+    config_setting keys get a select() of their own instead of sharing one with
+    the platform triples, which would be ambiguous.
+    """
+    triple_items = {}
+    config_setting_items = {}
+    for key, items in platform_items.items():
+        if is_config_setting_label(key):
+            config_setting_items[key] = items
+        else:
+            triple_items[key] = items
+    return triple_items, config_setting_items
+
 def render_select(non_platform_items, platform_items, use_legacy_rules_rust_platforms):
     non_platform_items = [str(item) for item in non_platform_items]
-    platform_items = {
+    platform_items, config_setting_items = _split_config_setting_keys({
         platform: [str(item) for item in items]
         for platform, items in platform_items.items()
-    }
+    })
     common_items, branches = compute_select(non_platform_items, platform_items)
     common_items = list(common_items)
 
-    if not branches:
-        return common_items, ""
+    selects = []
+    if branches:
+        branches = [(platform_label(k, use_legacy_rules_rust_platforms), repr(v)) for k, v in branches.items()]
+        branches.append(("//conditions:default", "[],"))
+        selects.append(_format_branches(branches))
 
-    branches = [(platform_label(k, use_legacy_rules_rust_platforms), repr(v)) for k, v in branches.items()]
-    branches.append(("//conditions:default", "[],"))
+    config_setting_branches = [(k, repr(v)) for k, v in sorted(config_setting_items.items()) if v]
+    if config_setting_branches:
+        config_setting_branches.append(("//conditions:default", "[],"))
+        selects.append(_format_branches(config_setting_branches))
 
-    return common_items, _format_branches(branches)
+    return common_items, " + ".join(selects)
 
 def render_select_build_script_env(platform_items, use_legacy_rules_rust_platforms):
-    branches = [
-        (platform_label(triple, use_legacy_rules_rust_platforms), items)
-        for triple, items in platform_items.items()
-    ]
+    platform_items, config_setting_items = _split_config_setting_keys(platform_items)
+    selects = []
+    for items_by_key in [platform_items, config_setting_items]:
+        branches = [
+            (platform_label(key, use_legacy_rules_rust_platforms), items)
+            for key, items in items_by_key.items()
+        ]
+        if branches:
+            branches.append(("//conditions:default", "{},"))
+            selects.append(_format_branches(branches))
 
-    if not branches:
-        return ""
-
-    branches.append(("//conditions:default", "{},"))
-
-    return _format_branches(branches)
+    return " | ".join(selects)
 
 def _exclude_deps_from_features(features):
     return [f for f in features if not f.startswith("dep:")]
