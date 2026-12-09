@@ -28,6 +28,7 @@ def declare_rustc_toolchains(
         target_triples = ALL_TARGET_TRIPLES,
         extra_rustc_flags = {},
         extra_exec_rustc_flags = {},
+        target_settings = [],
         rust_doc = None,
         rustc_lib = None,
         cargo = None,
@@ -53,6 +54,7 @@ def declare_rustc_toolchains(
         supported triples. Generated toolchains only match these target triples.
       extra_rustc_flags: Additional compiler flags keyed by target triple.
       extra_exec_rustc_flags: Additional compiler flags keyed by execution triple.
+      target_settings: Additional target_settings for every generated toolchain.
       rust_doc: Optional rustdoc label or labels keyed by execution triple.
       rustc_lib: Optional compiler-library label or labels keyed by execution triple.
       cargo: Optional Cargo label or labels keyed by execution triple.
@@ -122,7 +124,7 @@ def declare_rustc_toolchains(
             "//conditions:default": rust_std_label,
         })
 
-    target_settings = [target_triples_label, "@rules_rust//rust/toolchain/channel:" + channel]
+    target_settings = [target_triples_label, "@rules_rust//rust/toolchain/channel:" + channel] + target_settings
     for triple in exec_triples:
         exec_triple = _parse_triple(triple)
         triple_suffix = exec_triple.system + "_" + exec_triple.arch
