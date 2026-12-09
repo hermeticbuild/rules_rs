@@ -241,6 +241,13 @@ will be removed after March 1, 2027. Set
 `incompatible_no_root_alias_targets = True` on `crate.from_cargo` once
 you have migrated the root aliases in your build.
 
+For `itoa = "0.4"` and `itoa_1 = { package = "itoa", version = "1" }`,
+`@crates//itoa` selects 0.4 and `@crates//itoa_1` selects 1.x. A renamed
+external dependency gets a shortcut when all uses agree on one target and
+the name is available, including on case-insensitive filesystems. When
+members use the same name differently, each can use its own `all_crate_deps()`
+and `aliases()` to get its declared version.
+
 ### Cargo lint configuration
 
 Enable Cargo lint configuration for a dependency closure through its
