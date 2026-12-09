@@ -512,9 +512,9 @@ def cargo_workspace_graph_tests():
         cargo_toml_dependencies_normalizes_dependency_specs_test,
         resolve_handles_dependency_chains_deeper_than_previous_round_limit_test,
         resolve_cargo_workspace_members_ignores_weak_features_for_unresolved_optional_deps_test,
+        workspace_members_use_different_versions_for_same_name_test,
         resolve_package_facts_attaches_feature_resolutions_test,
         select_dependency_version_uses_package_name_test,
         select_dependency_version_uses_req_for_duplicate_versions_test,
         split_lockfile_packages_finds_local_package_paths_test,
-        workspace_members_use_different_versions_for_same_name_test,
     )
