@@ -10,6 +10,8 @@ _BOOTSTRAP = str(Label("@rules_rust//rust/private:bootstrap_setting"))
 _SOURCE_STDLIB = str(Label("//rs/private:source_stdlib_building"))
 _PACKAGE = "//rs/toolchains/tests:"
 
+_MSVC_STDLIB_LINKFLAGS = ["advapi32.lib", "ws2_32.lib", "userenv.lib", "Bcrypt.lib", "ntdll.lib", "kernel32.lib"]
+
 _ResolvedToolchains = provider(fields = ["rust", "cargo"])
 
 def _resolved_toolchain_impl(ctx):
@@ -42,6 +44,13 @@ def _selection_test_impl(ctx):
     asserts.equals(env, ctx.attr.expected_linker, toolchain.linker.basename if toolchain.linker else "")
     asserts.equals(env, ctx.attr.expected_dlltool, toolchain.dlltool.basename if toolchain.dlltool else "")
     asserts.equals(env, ctx.attr.expected_flags, toolchain.extra_rustc_flags)
+    if ctx.attr.expected_stdlib_linkflags:
+        linkflags = [
+            flag
+            for linker_input in toolchain.stdlib_linkflags.linking_context.linker_inputs.to_list()
+            for flag in linker_input.user_link_flags
+        ]
+        asserts.equals(env, ctx.attr.expected_stdlib_linkflags, linkflags)
     asserts.equals(env, None, toolchain.cargo)
     asserts.equals(env, ctx.attr.expected_cargo, resolved.cargo.cargo.basename)
     if ctx.attr.expected_cargo == "custom-cargo":
@@ -65,6 +74,7 @@ def _selection_test(triple, bootstrap = False, exec_triple = "x86_64-unknown-lin
             "expected_linker_preference": attr.string(),
             "expected_cargo": attr.string(default = "custom-cargo"),
             "expected_flags": attr.string_list(),
+            "expected_stdlib_linkflags": attr.string_list(),
         },
         config_settings = {
             _PLATFORM: str(Label("//rs/platforms:" + triple)),
@@ -177,8 +187,8 @@ def declare_rustc_toolchains_test_suite(name):
         ("aarch64_uefi", _aarch64_uefi_test, {"expected_linker": "rust-lld", "expected_linker_preference": "rust", "expected_flags": ["-Cdebuginfo=0", "-Clink-arg=/DEBUG:none"]}),
         ("windows_gnu", _windows_gnu_test, {"expected_dlltool": "llvm-dlltool"}),
         ("windows_gnullvm", _windows_gnullvm_test, {}),
-        ("windows_msvc", _windows_msvc_test, {}),
-        ("windows_msvc_bootstrap", _windows_msvc_bootstrap_test, {}),
+        ("windows_msvc", _windows_msvc_test, {"expected_stdlib_linkflags": _MSVC_STDLIB_LINKFLAGS}),
+        ("windows_msvc_bootstrap", _windows_msvc_bootstrap_test, {"expected_stdlib_linkflags": _MSVC_STDLIB_LINKFLAGS}),
     ]:
         test_rule(
             name = test_name + "_test",
