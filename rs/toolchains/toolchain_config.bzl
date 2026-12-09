@@ -9,6 +9,7 @@ def _config(tag):
         edition = tag.edition,
         extra_rustc_flags = tag.extra_rustc_flags,
         extra_exec_rustc_flags = tag.extra_exec_rustc_flags,
+        target_settings = tag.target_settings,
         use_rust_redist = tag.use_rust_redist,
     )
 
@@ -27,7 +28,7 @@ def _stable_version_key(version):
     return tuple([int(part) for part in version.split(".")])
 
 def _merge_configs(a, b):
-    for attribute in ("extra_rustc_flags", "extra_exec_rustc_flags"):
+    for attribute in ("extra_rustc_flags", "extra_exec_rustc_flags", "target_settings"):
         if getattr(a, attribute) != getattr(b, attribute):
             fail("Toolchain repo %s has conflicting %s; configure it in the root module or use different toolchain repo names" % (a.name, attribute))
     return struct(
@@ -38,6 +39,7 @@ def _merge_configs(a, b):
         edition = max(a.edition, b.edition),
         extra_rustc_flags = a.extra_rustc_flags,
         extra_exec_rustc_flags = a.extra_exec_rustc_flags,
+        target_settings = a.target_settings,
         use_rust_redist = a.use_rust_redist and b.use_rust_redist,
     )
 
