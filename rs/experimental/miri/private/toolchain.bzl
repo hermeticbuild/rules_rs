@@ -18,24 +18,18 @@ _COMMON_ATTRS = {
     "target_triple": attr.string(mandatory = True),
 }
 
-def _all_files(ctx, direct = [], transitive = []):
-    return depset(
-        [ctx.file.miri] + direct,
-        transitive = [
-            depset(ctx.files.rustc_lib),
-        ] + transitive,
+def _toolchain_info(ctx, direct = [], transitive = [], **fields):
+    return platform_common.ToolchainInfo(
+        all_files = depset(
+            [ctx.file.miri] + direct,
+            transitive = [depset(ctx.files.rustc_lib)] + transitive,
+        ),
+        exec_triple = ctx.attr.exec_triple,
+        miri = ctx.file.miri,
+        process_wrapper = ctx.executable.process_wrapper,
+        target_triple = ctx.attr.target_triple,
+        **fields
     )
-
-def _toolchain_info(ctx, all_files, extra = None):
-    fields = {
-        "all_files": all_files,
-        "exec_triple": ctx.attr.exec_triple,
-        "miri": ctx.file.miri,
-        "process_wrapper": ctx.executable.process_wrapper,
-        "target_triple": ctx.attr.target_triple,
-    }
-    fields.update(extra or {})
-    return platform_common.ToolchainInfo(**fields)
 
 def _miri_toolchain_impl(ctx):
     source_sysroot = ctx.attr.source_sysroot[MiriSysrootInfo]
@@ -52,10 +46,12 @@ def _miri_toolchain_impl(ctx):
         ))
 
     return [
-        _toolchain_info(ctx, _all_files(ctx, direct = [source_sysroot.sysroot]), {
-            "host_miri_sysroot": host_source_sysroot.sysroot,
-            "miri_sysroot": source_sysroot.sysroot,
-        }),
+        _toolchain_info(
+            ctx,
+            direct = [source_sysroot.sysroot],
+            host_miri_sysroot = host_source_sysroot.sysroot,
+            miri_sysroot = source_sysroot.sysroot,
+        ),
     ]
 
 miri_toolchain = rule(
@@ -77,9 +73,11 @@ miri_toolchain = rule(
 
 def _miri_sysroot_toolchain_impl(ctx):
     return [
-        _toolchain_info(ctx, _all_files(ctx, transitive = [depset(ctx.files.rustc_srcs)]), {
-            "rustc_srcs": ctx.files.rustc_srcs,
-        }),
+        _toolchain_info(
+            ctx,
+            transitive = [depset(ctx.files.rustc_srcs)],
+            rustc_srcs = ctx.files.rustc_srcs,
+        ),
     ]
 
 miri_sysroot_toolchain = rule(

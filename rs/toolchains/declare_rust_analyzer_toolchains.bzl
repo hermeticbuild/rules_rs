@@ -1,15 +1,9 @@
 load("@rules_rust//rust:rust_analyzer_toolchain.bzl", "rust_analyzer_toolchain")
 load("@rules_rust//rust/platform:triple.bzl", _parse_triple = "triple")
+load("@rust_toolchain_labels//:defs.bzl", "rust_toolchain_component_label")
 load("//rs/platforms:triples.bzl", "SUPPORTED_EXEC_TRIPLES")
 load("//rs/private:rust_repository_utils.bzl", "includes_rust_analyzer_proc_macro_srv")
-load("//rs/toolchains:toolchain_utils.bzl", "sanitize_version")
-
-def _channel(version):
-    if version.startswith("nightly"):
-        return "nightly"
-    if version.startswith("beta"):
-        return "beta"
-    return "stable"
+load("//rs/toolchains:toolchain_utils.bzl", "rust_channel", "sanitize_version")
 
 def _parse_version(version):
     if "/" in version:
@@ -23,7 +17,7 @@ def declare_rust_analyzer_toolchains(
         execs = SUPPORTED_EXEC_TRIPLES):
     version_key = sanitize_version(version)
     rust_analyzer_version_key = sanitize_version(rust_analyzer_version)
-    channel = _channel(version)
+    channel = rust_channel(version)
     rust_analyzer_base_version, rust_analyzer_iso_date = _parse_version(rust_analyzer_version)
 
     for triple in execs:
@@ -42,14 +36,15 @@ def declare_rust_analyzer_toolchains(
 
         rust_analyzer_toolchain_kwargs = dict(
             name = rust_analyzer_toolchain_name,
-            rust_analyzer = "{}rust_analyzer".format(rust_analyzer_repo_label),
-            rustc = "{}rustc".format(rustc_repo_label),
-            rustc_srcs = rust_src_repo_label,
+            rust_analyzer = rust_toolchain_component_label("{}rust_analyzer".format(rust_analyzer_repo_label)),
+            rustc = rust_toolchain_component_label("{}rustc".format(rustc_repo_label)),
+            rustc_srcs = rust_toolchain_component_label(rust_src_repo_label),
             visibility = ["//visibility:public"],
+            tags = ["manual", "rust_version={}".format(version)],
         )
 
         if includes_rust_analyzer_proc_macro_srv(rust_analyzer_base_version, rust_analyzer_iso_date):
-            rust_analyzer_toolchain_kwargs["proc_macro_srv"] = "{}rust_analyzer_proc_macro_srv".format(rustc_repo_label)
+            rust_analyzer_toolchain_kwargs["proc_macro_srv"] = rust_toolchain_component_label("{}rust_analyzer_proc_macro_srv".format(rustc_repo_label))
 
         rust_analyzer_toolchain(**rust_analyzer_toolchain_kwargs)
 

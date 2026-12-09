@@ -1,13 +1,13 @@
 """Tests for Cargo manifest values emitted into generated repositories."""
 
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load(":repository_utils.bzl", "cargo_build_file_values")
+load(":repository_utils.bzl", "cargo_build_file_values", "inherit_workspace_package_fields")
 
-def _cargo_values(package, files = [], gen_build_script = "auto"):
+def _cargo_values(package, files = [], gen_build_script = "auto", directories = []):
     written = []
 
     def get_child(name):
-        return struct(exists = name in files)
+        return struct(exists = name in files or name in directories, is_dir = name in directories)
 
     def file(_path, content):
         written.append(content)
@@ -52,15 +52,32 @@ def _readme_test_impl(ctx):
     ]:
         _, variables = _cargo_values(package, files)
         asserts.equals(env, expected, variables["CARGO_PKG_README"])
+    _, variables = _cargo_values({}, ["README.txt"], directories = ["README.md"])
+    asserts.equals(env, "README.txt", variables["CARGO_PKG_README"])
     return unittest.end(env)
 
+def _package_metadata_test_impl(ctx):
+    env = unittest.begin(ctx)
+    workspace = {"workspace": {"package": {"authors": ["Alice", "Bob"], "rust-version": "1.85"}}}
+    for package, authors, rust_version in [
+        ({"authors": {"workspace": True}, "rust-version": {"workspace": True}}, "Alice:Bob", "1.85"),
+        ({"authors": ["Carol"], "rust-version": "1.80"}, "Carol", "1.80"),
+    ]:
+        manifest = inherit_workspace_package_fields(None, {"package": package}, workspace, None, None)
+        _, variables = _cargo_values(manifest["package"])
+        asserts.equals(env, authors, variables["CARGO_PKG_AUTHORS"])
+        asserts.equals(env, rust_version, variables["CARGO_PKG_RUST_VERSION"])
+    return unittest.end(env)
+
+_package_metadata_test = unittest.make(_package_metadata_test_impl)
 _build_script_test = unittest.make(_build_script_test_impl)
 _readme_test = unittest.make(_readme_test_impl)
 
 def cargo_manifest_tests():
     _build_script_test(name = "repository_build_script_test")
     _readme_test(name = "repository_readme_test")
+    _package_metadata_test(name = "repository_package_metadata_test")
     native.test_suite(
         name = "cargo_manifest_tests",
-        tests = [":repository_build_script_test", ":repository_readme_test"],
+        tests = [":repository_build_script_test", ":repository_readme_test", ":repository_package_metadata_test"],
     )

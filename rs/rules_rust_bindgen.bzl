@@ -116,7 +116,7 @@ def _rust_bindgen_impl(ctx):
     output = ctx.outputs.out
     args = ctx.actions.args()
     args.add("--no-include-path-detection")
-    args.add("--formatter=none")
+    args.add("--formatter=prettyplease")
     args.add_all(ctx.attr.bindgen_flags)
     args.add(header)
     args.add("--output", output)

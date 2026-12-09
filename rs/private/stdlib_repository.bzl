@@ -17,6 +17,7 @@ rust_stdlib_filegroup(
         ],
         allow_empty = True,
     ),
+    sysroot_anchor = "rust.sysroot",
     visibility = ["//visibility:public"],
 )
 
@@ -30,6 +31,7 @@ alias(
 def _stdlib_repository_impl(rctx):
     target = triple(rctx.attr.triple)
     download_and_extract(rctx, "rust-std", "rust-std-{}".format(target.str), target)
+    rctx.file("rust.sysroot", "", executable = False)
     rctx.file(
         "BUILD.bazel",
         _build_file_tmpl.format(

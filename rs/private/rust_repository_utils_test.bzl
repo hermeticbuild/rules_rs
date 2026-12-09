@@ -11,7 +11,9 @@ load(
     "rust_archive_extension",
     "rust_redist_manifest_url",
     "rust_redist_url_templates",
+    "rust_src_archive",
     "rustc_lib_build_file",
+    "rustc_src_archive",
 )
 
 def _rust_tool_archive_names_test_impl(ctx):
@@ -24,6 +26,24 @@ def _rust_tool_archive_names_test_impl(ctx):
     asserts.equals(env, "rustc-1.92.0-x86_64-unknown-linux-gnu", produce_tool_suburl("rustc", linux_triple, "1.92.0", "2026-04-20"))
     asserts.equals(env, "2026-04-20/rustc-nightly-x86_64-unknown-linux-gnu", produce_tool_suburl("rustc", linux_triple, "nightly", "2026-04-20"))
     asserts.equals(env, "2026-04-20/rust-src-beta", produce_tool_suburl("rust-src", None, "beta", "2026-04-20"))
+
+    # rust-analyzer uses rust-src even before the component included vendored crates.
+    analyzer_src = rust_src_archive("nightly", "2026-05-18")
+    asserts.equals(env, "2026-05-18/rust-src-nightly", analyzer_src.suburl)
+    asserts.equals(env, "rust-src-nightly/rust-src/lib/rustlib/src/rust", analyzer_src.strip_prefix)
+
+    for version, date, basename, component in [
+        ("1.96.1", None, "rustc-1.96.1-src", False),
+        ("1.97.0", None, "rust-src-1.97.0", True),
+        ("nightly", "2026-05-18", "rustc-nightly-src", False),
+        ("nightly", "2026-05-19", "rust-src-nightly", True),
+        ("beta", "2026-05-22", "rustc-beta-src", False),
+        ("beta", "2026-05-26", "rust-src-beta", True),
+    ]:
+        archive = rustc_src_archive(version, date)
+        asserts.equals(env, date + "/" + basename if date else basename, archive.suburl)
+        prefix = basename + "/rust-src/lib/rustlib/src/rust" if component else basename
+        asserts.equals(env, prefix, archive.strip_prefix)
 
     return unittest.end(env)
 
@@ -43,6 +63,8 @@ def _rust_archive_urls_test_impl(ctx):
     asserts.equals(env, ".tar.zst", rust_archive_extension(rust_redist_url_templates("1.97.1")))
     asserts.equals(env, ".tar.xz", rust_archive_extension(DEFAULT_STATIC_RUST_URL_TEMPLATES))
     asserts.equals(env, ".tar.gz", rust_archive_extension(["https://static.rust-lang.org/dist/{}.tar.gz"]))
+    asserts.equals(env, ".tar.xz", rust_archive_extension(["https://example.com/old.tar.gz/{}.tar.xz"]))
+    asserts.equals(env, "", rust_archive_extension(["https://example.com/{}.tar.bz2"]))
     asserts.equals(env, "", rust_archive_extension([]))
 
     return unittest.end(env)

@@ -1,6 +1,6 @@
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "llvm", version = "0.8.18")
-bazel_dep(name = "apple_support", version = "1.24.2")
+bazel_dep(name = "apple_support", version = "2.6.1")
 
 # SBOM
 bazel_dep(name = "package_metadata", version = "0.0.7")
@@ -44,13 +44,13 @@ git_override(
 register_toolchains("@llvm//toolchain:all")
 
 bazel_dep(name = "rules_python", version = "2.0.1")
-bazel_dep(name = "rules_shell", version = "0.6.1")
-bazel_dep(name = "bazel_skylib", version = "1.9.0")
+bazel_dep(name = "rules_shell", version = "0.8.0")
+bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "rules_proto", version = "7.1.0")
 bazel_dep(name = "aspect_bazel_lib", version = "2.19.3")
 bazel_dep(name = "bazel_lib", version = "3.2.2")
 bazel_dep(name = "protobuf", version = "34.0.bcr.1", repo_name = "com_google_protobuf")
-bazel_dep(name = "rules_cc", version = "0.2.20")
+bazel_dep(name = "rules_cc", version = "0.2.22")
 bazel_dep(name = "nasm", version = "2.16.03.bcr.2")
 single_version_override(
     module_name = "nasm",
@@ -141,6 +141,7 @@ TESTS = [
     "workspace_hyphen_dep_aliases",
     "workspace_lints",
     "workspace_renamed_path_dep_aliases",
+    "workspace_renamed_registry_dep_aliases",
     "binaries",
     "binary_only",
     "uv",
@@ -156,6 +157,7 @@ TESTS = [
         debug = True,
         generate_lint_config = test == "workspace_lints",
         incompatible_no_root_alias_targets = True,
+        incompatible_no_root_crate_data = True,
         platform_triples = [
             "aarch64-unknown-linux-gnu",
             "aarch64-apple-darwin",
@@ -193,6 +195,7 @@ crate.from_cargo(
     cargo_lock = "@external_workspace//:Cargo.lock",
     cargo_toml = "@external_workspace//:Cargo.toml",
     incompatible_no_root_alias_targets = True,
+    incompatible_no_root_crate_data = True,
     platform_triples = [
         "aarch64-unknown-linux-gnu",
         "aarch64-apple-darwin",
@@ -212,6 +215,7 @@ crate.from_cargo(
     debug = True,
     generate_lint_config = True,
     incompatible_no_root_alias_targets = True,
+    incompatible_no_root_crate_data = True,
     platform_triples = [
         "aarch64-unknown-linux-gnu",
         "aarch64-apple-darwin",
@@ -270,9 +274,19 @@ crate.annotation_select(
     deps = ["//:annotation_select_config_setting_dep"],
 )
 crate.annotation(
+    compile_data = ["//:annotation_compile_data.txt"],
     crate = "proc-macro2",
     link_deps = [":annotation_select_native_dep"],
     repositories = ["build_script_aliases"],
+)
+crate.annotation(
+    compile_data = ["//:annotation_compile_data.txt"],
+    crate = "itoa",
+    disable_pipelining = True,
+    repositories = [
+        "cfg_feature_target_dep",
+        "git_non_workspace_root",
+    ],
 )
 crate.annotation(
     crate = "tokenizers",
@@ -484,7 +498,8 @@ crate.from_cargo(
     name = "visibility_hub",
     cargo_lock = "//visibility/workspace:Cargo.lock",
     cargo_toml = "//visibility/workspace:Cargo.toml",
-    incompatible_no_root_alias_targets = False,  # Exercise visibility on legacy root aliases too.
+    incompatible_no_root_alias_targets = True,
+    incompatible_no_root_crate_data = True,
     platform_triples = [
         "aarch64-apple-darwin",
         "x86_64-apple-darwin",
@@ -507,5 +522,6 @@ crate.annotation(
     visibility = ["@allowed_packages//:consumers"],
 )
 
-# Import the spoke deliberately to test that direct labels cannot bypass visibility.
+# Import the generated spoke to test that direct labels cannot bypass visibility.
+# Bazel mod tidy reports it as indirect because normal users import only the hub.
 use_repo(crate, "visibility_hub", "visibility_hub__itoa-1.0.18")

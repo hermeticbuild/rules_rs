@@ -1,3 +1,4 @@
+load("@package_metadata//licenses:defs.bzl", "license", "license_kind")
 load("@package_metadata//rules:package_metadata.bzl", "package_metadata")
 load(
     "@rules_rust//rust/private:rust.bzl",
@@ -41,13 +42,32 @@ def rust_crate(
         has_lib,
         binaries,
         use_legacy_rules_rust_platforms,
+        license_expression = "",
+        license_file = None,
         extra_compile_data = [],
+        crate_compile_data = [],
+        disable_pipelining = False,
         rustc_env = {},
         skip_deps_verification = False,
-        crate_visibility = ["//visibility:public"]):
+        crate_visibility = ["//visibility:public"],
+        build_script_compile_data = []):
+    license_attributes = []
+    if license_expression or license_file:
+        license_kind(
+            name = name + "_license_kind",
+            identifier = license_expression or "NOASSERTION",
+            full_name = license_expression or "License specified in Cargo license-file",
+        )
+        license(
+            name = name + "_license",
+            kind = ":" + name + "_license_kind",
+            text = license_file,
+        )
+        license_attributes.append(":" + name + "_license")
     package_metadata(
         name = name + "_package_metadata",
         purl = purl,
+        attributes = license_attributes,
         visibility = ["//visibility:public"],
     )
 
@@ -93,7 +113,7 @@ def rust_crate(
             emit_warnings = False,
             deps = build_deps,
             aliases = aliases,
-            compile_data = compile_data,
+            compile_data = compile_data + build_script_compile_data,
             crate_name = "build_script_build",
             crate_root = build_script,
             links = links,
@@ -189,7 +209,7 @@ def rust_crate(
             crate_name = crate_name,
             version = version,
             srcs = srcs,
-            compile_data = compile_data,
+            compile_data = compile_data + crate_compile_data,
             aliases = aliases,
             deps = deps,
             data = data,
@@ -216,14 +236,17 @@ def rust_crate(
             (_rust_proc_macro if skip_deps_verification else rust_proc_macro)(**kwargs)
         else:
             kwargs["link_deps"] = link_deps
+            if disable_pipelining:
+                kwargs["disable_pipelining"] = True
             (_rust_library if skip_deps_verification else rust_library)(**kwargs)
 
     binary_lib_dep = [name] if has_lib else []
     for binary, crate_root in binaries.items():
         rust_binary(
+            package_metadata = [name + "_package_metadata"],
             name = binary + "__bin",
             cargo_bin_name = binary,
-            compile_data = compile_data,
+            compile_data = compile_data + crate_compile_data,
             aliases = aliases,
             deps = binary_lib_dep + deps,
             link_deps = link_deps,

@@ -6,14 +6,7 @@ load("@rules_rust//rust/platform:triple.bzl", _parse_triple = "triple")
 load("@rust_toolchain_labels//:defs.bzl", "rust_toolchain_component_label")
 load("//rs/platforms:triples.bzl", "ALL_TARGET_TRIPLES", "SUPPORTED_EXEC_TRIPLES", "SUPPORTED_TIER_3_TRIPLES")
 load("//rs/private:bpf_linker_repository.bzl", "bpf_linker_binary_name", "bpf_linker_repository_name")
-load("//rs/toolchains:toolchain_utils.bzl", "sanitize_triple", "sanitize_version")
-
-def _channel(version):
-    if version.startswith("nightly"):
-        return "nightly"
-    if version.startswith("beta"):
-        return "beta"
-    return "stable"
+load("//rs/toolchains:toolchain_utils.bzl", "rust_channel", "sanitize_triple", "sanitize_version")
 
 def _rustc_flags_to_select(rustc_flags_by_triple):
     return select(
@@ -81,7 +74,7 @@ def declare_rustc_toolchains(
         exec_triples = rustc.keys()
 
     version_key = sanitize_version(version)
-    channel = _channel(version)
+    channel = rust_channel(version)
     base_version, _, iso_date = version.partition("/")
 
     rust_std_label = name + "_rust_std"
@@ -89,15 +82,12 @@ def declare_rustc_toolchains(
     source_stdlib_select = {}
     target_triple_select = {}
     for target_triple in target_triples:
-        target_key = sanitize_triple(target_triple)
         config_label = "@rules_rs//rs/platforms/config:" + target_triple
         if target_triple in SUPPORTED_TIER_3_TRIPLES:
             source_stdlib_select[config_label] = "@rules_rs//rs/private:empty_stdlib"
-        stdlib_repo = "rust_stdlib_%s_%s" % (target_key, version_key)
-        if target_triple in SUPPORTED_TIER_3_TRIPLES:
             default_rust_std = "@rustc_src_" + version_key + "//src:rust_std"
         else:
-            default_rust_std = "@%s//:rust_std-%s" % (stdlib_repo, target_triple)
+            default_rust_std = "@rust_stdlib_%s_%s//:rust_std-%s" % (sanitize_triple(target_triple), version_key, target_triple)
         rust_std_select[config_label] = _component(rust_std, target_triple, default_rust_std)
         target_triple_select[config_label] = target_triple
 
@@ -132,6 +122,7 @@ def declare_rustc_toolchains(
             "//conditions:default": rust_std_label,
         })
 
+    target_settings = [target_triples_label, "@rules_rust//rust/toolchain/channel:" + channel]
     for triple in exec_triples:
         exec_triple = _parse_triple(triple)
         triple_suffix = exec_triple.system + "_" + exec_triple.arch
@@ -147,7 +138,6 @@ def declare_rustc_toolchains(
             "@platforms//os:" + exec_triple.system,
             "@platforms//cpu:" + exec_triple.arch,
         ]
-        target_settings = [target_triples_label, "@rules_rust//rust/toolchain/channel:" + channel]
 
         cargo_toolchain(
             name = toolchain_prefix + "_cargo_toolchain",
@@ -253,72 +243,43 @@ def declare_rustc_toolchains(
             tags = ["manual", "rust_version=" + version],
         )
 
-        rust_toolchain(
-            name = rust_toolchain_name,
-            process_wrapper = "@rules_rust//util/process_wrapper",
-            rust_std = toolchain_rust_std,
-            **rust_toolchain_kwargs
+        # Keep linker_preference unset for ordinary targets. An explicit
+        # "cc" requires a C/C++ toolchain even during analysis.
+        bpf_kwargs = dict(
+            linker = _component(bpf_linker, triple, "@%s//:%s" % (bpf_linker_repository_name(triple), bpf_linker_binary_name(triple))),
+            linker_preference = "rust",
+        )
+        uefi_kwargs = dict(
+            linker = lld_label,
+            linker_preference = "rust",
+            # UEFI has no C/C++ allocator shim or weak symbol support.
+            allocator_library = "@rules_rust//rust/private/cc:empty",
+            global_allocator_library = "@rules_rust//rust/private/cc:empty",
+            # rustc embeds absolute paths in CodeView and PDBs even with --remap-path-prefix.
+            extra_rustc_flags = rust_toolchain_kwargs["extra_rustc_flags"] + [
+                "-Cdebuginfo=0",
+                "-Clink-arg=/DEBUG:none",
+            ],
         )
 
-        rust_toolchain(
-            name = rust_toolchain_name + "_bootstrap",
-            bootstrapping = True,
-            process_wrapper = "@rules_rust//util/process_wrapper:bootstrap_process_wrapper",
-            rust_std = rust_std_label,
-            **rust_toolchain_kwargs
-        )
-
-        # Keep the default linker preference unset for ordinary targets. An
-        # explicit "cc" requires a C/C++ toolchain even during analysis.
-        for bootstrapping in [False, True]:
-            rust_toolchain(
-                name = rust_toolchain_name + "_uefi" + ("_bootstrap" if bootstrapping else ""),
-                bootstrapping = bootstrapping,
-                process_wrapper = "@rules_rust//util/process_wrapper" + (":bootstrap_process_wrapper" if bootstrapping else ""),
-                rust_std = rust_std_label if bootstrapping else toolchain_rust_std,
-                **(rust_toolchain_kwargs | {
-                    "linker_preference": "rust",
-                    "linker": lld_label,
-                    # UEFI has no C/C++ allocator shim or weak symbol support.
-                    "allocator_library": "@rules_rust//rust/private/cc:empty",
-                    "global_allocator_library": "@rules_rust//rust/private/cc:empty",
-                    # rustc records its unremapped executable and command line
-                    # in CodeView, including absolute --remap-path-prefix inputs.
-                    # Suppress CodeView and PDBs until rustc can sanitize these
-                    # records; otherwise debug-mode UEFI outputs embed exec paths.
-                    "extra_rustc_flags": _rustc_flags_to_select(extra_rustc_flags) + [
-                        "-Cdebuginfo=0",
-                        "-Clink-arg=/DEBUG:none",
-                    ],
-                })
-            )
-
-        bpf_linker_label = _component(bpf_linker, triple, "@%s//:%s" % (bpf_linker_repository_name(triple), bpf_linker_binary_name(triple)))
-        rust_toolchain(
-            name = rust_toolchain_name + "_bpf",
-            process_wrapper = "@rules_rust//util/process_wrapper",
-            rust_std = toolchain_rust_std,
-            **(rust_toolchain_kwargs | {
-                # Both branches of the former select held this same label, and
-                # a select with no default cannot be analyzed for any other
-                # CPU -- which breaks `bazel cquery` over the generated
-                # package.  BPF targets are already gated by the toolchain's
-                # target_settings.
-                "linker": bpf_linker_label,
-                "linker_preference": "rust",
-            })
-        )
-
-        for target_kind, bootstrapping in [
-            ("non_bpf", False),
-            ("non_bpf", True),
-            ("bpf", False),
-            ("uefi", False),
-            ("uefi", True),
+        for target_kind, bootstrapping, overrides in [
+            ("non_bpf", False, {}),
+            ("non_bpf", True, {}),
+            ("bpf", False, bpf_kwargs),
+            ("uefi", False, uefi_kwargs),
+            ("uefi", True, uefi_kwargs),
         ]:
             bootstrap_suffix = "_bootstrap" if bootstrapping else ""
             bootstrap_setting = "@rules_rust//rust/private:" + ("bootstrapping" if bootstrapping else "bootstrapped")
-            toolchain_suffix = "_bpf" if target_kind == "bpf" else ("_uefi" if target_kind == "uefi" else "") + bootstrap_suffix
+            toolchain_suffix = "" if target_kind == "non_bpf" else "_" + target_kind
+            toolchain_name = rust_toolchain_name + toolchain_suffix + bootstrap_suffix
+            rust_toolchain(
+                name = toolchain_name,
+                bootstrapping = bootstrapping,
+                process_wrapper = "@rules_rust//util/process_wrapper" + (":bootstrap_process_wrapper" if bootstrapping else ""),
+                rust_std = rust_std_label if bootstrapping else toolchain_rust_std,
+                **(rust_toolchain_kwargs | overrides)
+            )
             native.toolchain(
                 name = name + "_{}_{}_to_{}_targets_{}{}".format(
                     exec_triple.system,
@@ -332,7 +293,7 @@ def declare_rustc_toolchains(
                     "@rules_rs//rs/toolchains:" + target_kind + "_targets",
                     bootstrap_setting,
                 ],
-                toolchain = rust_toolchain_name + toolchain_suffix,
+                toolchain = toolchain_name,
                 toolchain_type = "@rules_rust//rust:toolchain_type",
                 visibility = ["//visibility:public"],
             )

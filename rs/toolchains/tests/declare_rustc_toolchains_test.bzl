@@ -28,6 +28,13 @@ def _selection_test_impl(ctx):
     resolved = analysistest.target_under_test(env)[_ResolvedToolchains]
     toolchain = resolved.rust
     asserts.equals(env, ctx.attr.expected_triple, toolchain.target_triple.str)
+    if toolchain.target_triple.arch in ("bpfel", "bpfeb"):
+        asserts.equals(env, None, toolchain.rustc_sysroot)
+    else:
+        sysroot = toolchain.rustc_sysroot
+        asserts.true(env, sysroot.anchor.is_source)
+        libdir = sysroot.anchor.dirname + "/lib/rustlib/" + ctx.attr.expected_triple + "/lib"
+        asserts.true(env, any([f.dirname == libdir and f.basename.startswith("libcore-") for f in sysroot.rust_std.to_list()]))
     asserts.equals(env, ctx.attr.expected_exec_triple, toolchain.exec_triple.str)
     asserts.equals(env, ctx.attr.expected_edition, toolchain.default_edition)
     asserts.equals(env, ctx.attr.expected_bootstrap, toolchain._bootstrapping)
@@ -93,6 +100,7 @@ _uefi_bootstrap_test = _selection_test("x86_64-unknown-uefi", bootstrap = True)
 _windows_gnu_test = _selection_test("x86_64-pc-windows-gnu")
 _windows_gnullvm_test = _selection_test("x86_64-pc-windows-gnullvm")
 _windows_msvc_test = _selection_test("x86_64-pc-windows-msvc")
+_windows_msvc_bootstrap_test = _selection_test("x86_64-pc-windows-msvc", bootstrap = True)
 
 def _analyze_declarations_impl(_ctx):
     return []
@@ -170,6 +178,7 @@ def declare_rustc_toolchains_test_suite(name):
         ("windows_gnu", _windows_gnu_test, {"expected_dlltool": "llvm-dlltool"}),
         ("windows_gnullvm", _windows_gnullvm_test, {}),
         ("windows_msvc", _windows_msvc_test, {}),
+        ("windows_msvc_bootstrap", _windows_msvc_bootstrap_test, {}),
     ]:
         test_rule(
             name = test_name + "_test",

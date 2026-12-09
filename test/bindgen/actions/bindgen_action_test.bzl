@@ -74,6 +74,7 @@ def _action_test_impl(ctx):
     action = actions[0]
     asserts.equals(env, "RustBindgen", action.mnemonic)
     argv = action.argv
+    asserts.equals(env, ["--formatter=prettyplease"], [arg for arg in argv if arg.startswith("--formatter=")])
     for flag in ctx.attr.expected:
         asserts.equals(env, 1, len([arg for arg in argv if arg == flag]), "Expected exactly one {} in {}".format(flag, argv))
     for flag in ctx.attr.unexpected:

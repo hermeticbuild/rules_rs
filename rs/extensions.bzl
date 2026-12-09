@@ -1,5 +1,7 @@
+load("@bazel_features//:features.bzl", "bazel_features")
 load("@bazel_skylib//lib:paths.bzl", "paths")
 load("@host_cargo//:defs.bzl", "RS_HOST_CARGO_LABEL")
+load("@toml2json//toml:defs.bzl", "toml")
 load("//rs/private:annotations.bzl", "annotation_for", "build_annotation_map", "well_known_annotation_snippet_paths")
 load("//rs/private:cargo_credentials.bzl", "load_cargo_credentials")
 load(
@@ -25,7 +27,6 @@ load("//rs/private:lint_flags.bzl", "cargo_toml_lint_flags", "workspace_cargo_to
 load("//rs/private:registry_config_repository.bzl", "registry_config_repository")
 load("//rs/private:registry_utils.bzl", "CRATES_IO_REGISTRY", "registry_config_repo_name", "resolve_registry_source")
 load("//rs/private:repository_utils.bzl", "render_select", "spoke_repo_name")
-load("//rs/private:toml2json.bzl", "run_toml2json")
 load("//rs/private:visibility.bzl", "visibility_with_internal_access")
 
 def _git_repo_remote_name(remote):
@@ -52,6 +53,31 @@ alias(
     actual = %r,
     visibility = %r,
 )""" % (name, actual, visibility)
+
+def _available_hub_renames(dep_by_rename, aliases, member_names, legacy_root_targets):
+    """Returns unambiguous Cargo renames whose Bazel package and target names are free."""
+    claimed_names = set(legacy_root_targets)
+    directories = list(member_names)
+    for name, _, _ in aliases:
+        claimed_names.add(name)
+        directory, separator, _ = name.partition("/")
+        directories.append(directory)
+        if separator and legacy_root_targets:
+            # Creating package //x would invalidate an existing root label //:x/y.
+            claimed_names.add(directory)
+
+    # Each shortcut writes <rename>/BUILD.bazel, including on case-insensitive hosts.
+    spelling_by_dir = {}
+    for name in directories + dep_by_rename.keys():
+        key = name.lower()
+        if spelling_by_dir.setdefault(key, name) != name:
+            spelling_by_dir[key] = None
+
+    return [
+        (name, fq)
+        for name, fq in sorted(dep_by_rename.items())
+        if fq != None and name not in claimed_names and spelling_by_dir[name.lower()] == name
+    ]
 
 def _render_cargo_lints_target(name, lint_flags):
     return """
@@ -112,7 +138,6 @@ def _add_git_crate(git_repos, hub, package, remote, commit):
             "patches": set(),
             "remote": remote,
             "use_git": False,
-            "workspace_cargo_toml": annotation.workspace_cargo_toml,
         }
         git_repos[repo_name] = git_repo
     elif git_repo["remote"] != remote or git_repo["commit"] != commit:
@@ -189,6 +214,13 @@ def _git_crate_fact(mctx, package, debug):
         print(package["name"], package["version"], package["source"])
     return fact
 
+def _watch_files(mctx, files):
+    if bazel_features.external_deps.watch_supports_multiple_paths:
+        mctx.watch(*files)
+    else:
+        for file in files:
+            mctx.watch(file)
+
 def _generate_hub_and_spokes(mctx, hub, platforms, cargo_path, suggested_annotation_snippet_paths, git_repos, facts):
     cfg = hub.cfg
     hub_name = cfg.name
@@ -207,12 +239,10 @@ def _generate_hub_and_spokes(mctx, hub, platforms, cargo_path, suggested_annotat
     if result.return_code != 0:
         fail(result.stdout + "\n" + result.stderr)
     cargo_metadata = json.decode(result.stdout)
-    for member in cargo_metadata["packages"]:
-        mctx.watch(member["manifest_path"])
 
     existing_facts = getattr(mctx, "facts", {}) or {}
 
-    workspace_cargo_toml_json = run_toml2json(mctx, cfg.cargo_toml)
+    workspace_cargo_toml_json = toml.decode_file(mctx, cfg.cargo_toml)
     split_packages = split_lockfile_packages(
         hub_name,
         cargo_metadata,
@@ -221,6 +251,9 @@ def _generate_hub_and_spokes(mctx, hub, platforms, cargo_path, suggested_annotat
     )
     packages = split_packages.packages
     workspace_members = split_packages.workspace_members
+
+    # Workspace members and path dependencies can change without a Cargo.lock edit.
+    _watch_files(mctx, [cfg.cargo_toml, cfg.cargo_lock] + split_packages.manifest_paths)
 
     mctx.report_progress("Computing dependencies and features")
 
@@ -233,10 +266,7 @@ def _generate_hub_and_spokes(mctx, hub, platforms, cargo_path, suggested_annotat
         version = package["version"]
         git_source = package.get("git_source")
         if package["source"].startswith("path+"):
-            # Local Cargo.toml can change without a Cargo.lock edit.
-            manifest_path = paths.join(package["local_path"], "Cargo.toml")
-            mctx.watch(manifest_path)
-            fact = cargo_toml_fact(run_toml2json(mctx, manifest_path))
+            fact = cargo_toml_fact(toml.decode_file(mctx, package["manifest_path"]))
         else:
             key = package["fact_key"]
             encoded_fact = existing_facts.get(key)
@@ -326,6 +356,7 @@ crate.annotation(
             gen_build_script = annotation.gen_build_script,
             build_script_deps = [],
             build_script_deps_select = feature_resolutions.build_deps,
+            build_script_compile_data = annotation.build_script_compile_data,
             build_script_data = annotation.build_script_data,
             build_script_data_select = annotation.build_script_data_select,
             build_script_env = annotation.build_script_env,
@@ -340,6 +371,8 @@ crate.annotation(
             rustc_flags = annotation.rustc_flags,
             rustc_flags_select = annotation.rustc_flags_select,
             data = annotation.data,
+            compile_data = annotation.compile_data,
+            disable_pipelining = annotation.disable_pipelining,
             deps = annotation.deps,
             crate_tags = annotation.tags,
             deps_select = deps_select,
@@ -414,14 +447,16 @@ crate.annotation(
     workspace_lints_present = cfg.generate_lint_config and "lints" in workspace_cargo_toml_json.get("workspace", {})
     workspace_manifest_path = paths.join(repo_root, "Cargo.toml")
     lint_configs = {}
-    package_lint_targets = []
+    lint_targets = [("cargo_lints", cargo_toml_lint_flags(workspace_cargo_toml_json))]
+    if workspace_lints_present:
+        lint_targets.append(("workspace_cargo_lints", workspace_cargo_toml_lint_flags(workspace_cargo_toml_json)))
     lint_packages = cargo_metadata["packages"] if cfg.generate_lint_config else []
     for index, package in enumerate(lint_packages):
         manifest_path = _normalize_path(package["manifest_path"])
         if manifest_path == workspace_manifest_path:
             cargo_toml_json = workspace_cargo_toml_json
         else:
-            cargo_toml_json = run_toml2json(mctx, package["manifest_path"])
+            cargo_toml_json = toml.decode_file(mctx, package["manifest_path"])
         lints = cargo_toml_json.get("lints", {})
         package_dir = _manifest_package_dir(manifest_path, repo_root)
         bazel_package = paths.join(workspace_package, package_dir) if package_dir else workspace_package
@@ -435,7 +470,7 @@ crate.annotation(
             else:
                 target_name = "_cargo_lints_%d" % index
                 lint_configs[bazel_package] = "@%s//:%s" % (hub_name, target_name)
-                package_lint_targets.append((
+                lint_targets.append((
                     target_name,
                     cargo_toml_lint_flags(cargo_toml_json),
                 ))
@@ -497,6 +532,17 @@ crate.annotation(
             ["//visibility:public"],
         ))
 
+    legacy_root_targets = []
+    if not cfg.incompatible_no_root_alias_targets:
+        legacy_root_targets = ["_workspace_deps"] + [name for name, _ in lint_targets]
+    for rename, fq in _available_hub_renames(
+        workspace_resolution.workspace_dep_by_rename,
+        aliases,
+        [package["name"] for package in cargo_metadata["packages"]],
+        legacy_root_targets,
+    ):
+        aliases.append((rename, "//" + fq, package_by_fq[fq]["visibility"]))
+
     files = {}
     hub_contents = []
     for name, actual, visibility in aliases:
@@ -532,18 +578,7 @@ filegroup(
 
     hub_contents.append("""load("@rules_rs//rs/private:cargo_lints.bzl", "cargo_lints")""")
 
-    hub_contents.append(_render_cargo_lints_target(
-        "cargo_lints",
-        cargo_toml_lint_flags(workspace_cargo_toml_json),
-    ))
-
-    if workspace_lints_present:
-        hub_contents.append(_render_cargo_lints_target(
-            "workspace_cargo_lints",
-            workspace_cargo_toml_lint_flags(workspace_cargo_toml_json),
-        ))
-
-    for target_name, lint_flags in package_lint_targets:
+    for target_name, lint_flags in lint_targets:
         hub_contents.append(_render_cargo_lints_target(target_name, lint_flags))
 
     resolved_platforms = set([platform_label(triple, use_legacy_rules_rust_platforms) for triple in platform_triples])
@@ -713,9 +748,6 @@ def _crate_impl(mctx):
                 else:
                     direct_deps.append(cfg.name)
 
-            mctx.watch(cfg.cargo_lock)
-            mctx.watch(cfg.cargo_toml)
-
             effective_cargo_config = cfg.cargo_config or global_cargo_config
 
             cargo_config = {}
@@ -723,13 +755,13 @@ def _crate_impl(mctx):
                 cargo_config = parsed_cargo_configs.get(effective_cargo_config)
                 if cargo_config == None:
                     mctx.watch(effective_cargo_config)
-                    cargo_config = run_toml2json(mctx, effective_cargo_config)
+                    cargo_config = toml.decode_file(mctx, effective_cargo_config)
                     parsed_cargo_configs[effective_cargo_config] = cargo_config
 
             allow_git_cli = cfg.allow_git_cli if allow_git_override == None else allow_git_override == "true"
             registries = set()
             downloads = []
-            packages = run_toml2json(mctx, cfg.cargo_lock).get("package", [])
+            packages = toml.decode_file(mctx, cfg.cargo_lock).get("package", [])
             for package in packages:
                 package["annotation"] = annotation_for(annotations, package["name"], package["version"], cfg.name)
                 source = resolve_registry_source(package.get("source"), cargo_config)
@@ -862,6 +894,7 @@ def _crate_impl(mctx):
             },
             archive_integrity = facts.get("git_archive_integrity:" + attrs["archive_url"], ""),
             build_files = {path: annotation.additive_build_file_content for path, annotation in annotations.items()},
+            workspace_cargo_tomls = {path: annotation.workspace_cargo_toml for path, annotation in annotations.items()},
             **attrs
         )
 
@@ -993,6 +1026,9 @@ _annotation = tag_class(
         # "alias_rule": attr.string(
         #     doc = "Alias rule to use instead of `native.alias()`.  Overrides [render_config](#render_config)'s 'default_alias_rule'.",
         # ),
+        "build_script_compile_data": attr.label_list(
+            doc = "Additional files used by rustc when compiling the crate's build script.",
+        ),
         # "build_script_data_glob": attr.string_list(
         #     doc = "A list of glob patterns to add to a crate's `cargo_build_script::data` attribute",
         # ),
@@ -1022,9 +1058,9 @@ _annotation = tag_class(
         "build_script_tags": attr.string_list(
             doc = "A list of tags to add to a crate's `cargo_build_script` target.",
         ),
-        # "compile_data": attr.label_list(
-        # doc = "A list of labels to add to a crate's `rust_library::compile_data` attribute.",
-        # ),
+        "compile_data": attr.label_list(
+            doc = "Additional files used when compiling the crate's library, proc macro, and binaries.",
+        ),
         # "compile_data_glob": attr.string_list(
         # doc = "A list of glob patterns to add to a crate's `rust_library::compile_data` attribute.",
         # ),
@@ -1043,9 +1079,9 @@ _annotation = tag_class(
         "tags": attr.string_list(
             doc = "A list of tags to add to a crate's generated targets.",
         ),
-        # "disable_pipelining": attr.bool(
-        #     doc = "If True, disables pipelining for library targets for this crate.",
-        # ),
+        "disable_pipelining": attr.bool(
+            doc = "If True, disables pipelining for library targets for this crate.",
+        ),
         "extra_aliased_targets": attr.string_dict(
             doc = "A dictionary mapping alias names in the hub repository to target names in the generated crate package.",
         ),

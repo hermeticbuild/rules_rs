@@ -1,0 +1,7 @@
+[workspace]
+members = ["member", "missing-license"]
+resolver = "2"
+
+[workspace.package]
+description = "Alpha workspace"
+license-file = "LICENSE"

@@ -50,6 +50,8 @@ crate.from_cargo(
     name = "crates",
     cargo_lock = "//:Cargo.lock",
     cargo_toml = "//:Cargo.toml",
+    incompatible_no_root_alias_targets = True,
+    incompatible_no_root_crate_data = True,
     platform_triples = [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
@@ -145,9 +147,11 @@ If the first archive download fails before a checksum is recorded, the remote is
 ```bzl
 crate.from_cargo(
     name = "crates",
+    allow_git_cli = False,
     cargo_lock = "//:Cargo.lock",
     cargo_toml = "//:Cargo.toml",
-    allow_git_cli = False,
+    incompatible_no_root_alias_targets = True,
+    incompatible_no_root_crate_data = True,
 )
 ```
 
@@ -237,6 +241,13 @@ will be removed after March 1, 2027. Set
 `incompatible_no_root_alias_targets = True` on `crate.from_cargo` once
 you have migrated the root aliases in your build.
 
+For `itoa = "0.4"` and `itoa_1 = { package = "itoa", version = "1" }`,
+`@crates//itoa` selects 0.4 and `@crates//itoa_1` selects 1.x. A renamed
+external dependency gets a shortcut when all uses agree on one target and
+the name is available, including on case-insensitive filesystems. When
+members use the same name differently, each can use its own `all_crate_deps()`
+and `aliases()` to get its declared version.
+
 ### Cargo lint configuration
 
 Enable Cargo lint configuration for a dependency closure through its
@@ -248,6 +259,8 @@ crate.from_cargo(
     cargo_lock = "//:Cargo.lock",
     cargo_toml = "//:Cargo.toml",
     generate_lint_config = True,
+    incompatible_no_root_alias_targets = True,
+    incompatible_no_root_crate_data = True,
     platform_triples = [...],
 )
 ```
@@ -280,6 +293,19 @@ rust_library(
 
 The selection follows each member manifest for both virtual and non-virtual
 workspaces. Workspace lints are not applied to members that do not opt in.
+
+### Cargo license metadata
+
+Generated Rust libraries and binaries expose Cargo license metadata through their
+`package_metadata` attribute. The metadata preserves complete expressions such as
+`MIT OR Apache-2.0` and the contents of `license-file`. A file-only declaration uses
+`NOASSERTION`; a package with neither field has no license attribute.
+
+Registry, local, and Git crates use the same metadata generation. For an
+inherited Git license, the collector reads the same file that Cargo’s environment
+variables expose to the crate. An explicit license file can live in another
+Bazel package or alongside a local crate. If the declared file is missing, the
+crate can still compile. Collecting its license text reports the missing input.
 
 ## rust-analyzer
 
@@ -345,7 +371,21 @@ register_toolchains(
 ```
 
 Keep `@default_rust_toolchains` available through `use_repo` for the Rustfmt and
-rust-analyzer registrations above.
+rust-analyzer registrations above, or declare them in your own package with
+`declare_rustfmt_toolchains` and `declare_rust_analyzer_toolchains` (using
+versions provisioned by `toolchains.toolchain(...)`):
+
+```bzl
+load("@rules_rs//rs/toolchains:declare_rustfmt_toolchains.bzl", "declare_rustfmt_toolchains")
+
+declare_rustfmt_toolchains(
+    version = "1.92.0",
+    rustfmt_version = "1.92.0",
+    edition = "2024",
+    execs = ["x86_64-unknown-linux-gnu"],
+)
+```
+
 Override `rustc_lib`, `rust_doc`, `cargo`, `clippy_driver`, `cargo_clippy`,
 `rust_objcopy`, `rust_lld`, `bpf_linker`, or `rust_std` when necessary.
 A `genrule` that runs `$(CARGO)` can list
@@ -403,6 +443,8 @@ with fully custom toolchains.
 Label attributes in `crate.annotation` are resolved in `MODULE.bazel`, so a relative label does not refer to the generated crate package. Use `extra_aliased_targets` to expose a public target from the generated crate package under an explicit name in the hub repository, then use that hub label. The repository name is the `name` passed to `crate.from_cargo`.
 
 See [`3rd_party/apriltag-sys/include.MODULE.bazel`](3rd_party/apriltag-sys/include.MODULE.bazel) for an example.
+
+Use `build_script_compile_data` for files that `build.rs` embeds with `include_str!` or `include_bytes!`. Use `build_script_data` for files the compiled build script reads when it runs.
 
 Use `crate.annotation_select` to add dependencies, native link dependencies, or compatibility constraints only for selected target triples:
 
@@ -466,6 +508,8 @@ crate.from_cargo(
     name = "crates",
     cargo_lock = "//:Cargo.lock",
     cargo_toml = "//:Cargo.toml",
+    incompatible_no_root_alias_targets = True,
+    incompatible_no_root_crate_data = True,
     platform_triples = [
         "x86_64-unknown-linux-gnu",
     ],

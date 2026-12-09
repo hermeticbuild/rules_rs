@@ -1,3 +1,8 @@
+import %workspace%/../remote.bazelrc
+
+# Try alternate mirrors for GNU source archives.
+common --downloader_config=../downloader.cfg
+
 common --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
 common --repo_env=BAZEL_NO_APPLE_CPP_TOOLCHAIN=1
 common --repo_contents_cache=~/bazel_repo_contents_cache
@@ -7,10 +12,6 @@ common --incompatible_disallow_empty_glob=False
 # For some BCR -sys deps
 common --@rules_python//python/config_settings:bootstrap_impl=script
 
-common --bes_results_url=https://app.buildbuddy.io/invocation/
-common --bes_backend=grpcs://remote.buildbuddy.io
-common --remote_cache=grpcs://remote.buildbuddy.io
-common --remote_download_minimal
 common --nobuild_runfile_links
 common --noexperimental_throttle_remote_action_building
 
@@ -21,3 +22,6 @@ common:remote --host_action_env=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/u
 common:remote --platforms=//:rbe
 common:remote --remote_executor=grpcs://remote.buildbuddy.io
 common:remote --shell_executable=/bin/bash
+
+# Keep the integration workspace's direct dependencies aligned with resolution.
+common:ci --check_direct_dependencies=error

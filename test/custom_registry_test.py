@@ -117,7 +117,7 @@ class CustomRegistryTest(unittest.TestCase):
                             "--lockfile_mode=off",
                             "--noimplicit_deps",
                             "--output=xml",
-                            f"deps(@{hub_name}//{CRATE_NAME}, 4)",
+                            f"deps(@{hub_name}//{CRATE_NAME}, 6)",
                         ],
                         cwd=workspace,
                         check=False,
@@ -133,6 +133,16 @@ class CustomRegistryTest(unittest.TestCase):
                         f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}",
                     )
                     rules = ET.fromstring(result.stdout).findall("rule")
+                    schema_inputs = [
+                        (rule.attrib["class"], attr.attrib["name"])
+                        for rule in rules
+                        for attr in rule.findall("list")
+                        if any(
+                            label.attrib["value"].endswith(":schema.txt")
+                            for label in attr.findall("label")
+                        )
+                    ]
+                    self.assertEqual(schema_inputs, [("rust_binary", "compile_data")])
                     labels = [rule.attrib["name"] for rule in rules]
                     warnings = [
                         value.attrib["value"]
@@ -212,7 +222,8 @@ class CustomRegistryTest(unittest.TestCase):
                 "src/lib.rs": (
                     "pub fn registry_answer() -> u32 { registry_smoke::answer() }\n"
                 ),
-                "BUILD.bazel": "",
+                "schema.txt": "build script compilation input\n",
+                "BUILD.bazel": 'exports_files(["schema.txt"])\n',
                 "MODULE.bazel": f"""\
                 module(name = "custom_registry_test")
 
@@ -229,7 +240,12 @@ class CustomRegistryTest(unittest.TestCase):
                     cargo_lock = "//:Cargo.lock",
                     cargo_toml = "//:Cargo.toml",
                     incompatible_no_root_alias_targets = True,
+                    incompatible_no_root_crate_data = True,
                     platform_triples = ["x86_64-unknown-linux-gnu"],
+                )
+                crate.annotation(
+                    crate = "{CRATE_NAME}",
+                    build_script_compile_data = ["//:schema.txt"],
                 )
                 use_repo(crate, "{hub_name}")
                 """,
