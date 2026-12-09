@@ -444,6 +444,8 @@ Label attributes in `crate.annotation` are resolved in `MODULE.bazel`, so a rela
 
 See [`3rd_party/apriltag-sys/include.MODULE.bazel`](3rd_party/apriltag-sys/include.MODULE.bazel) for an example.
 
+Use `build_script_compile_data` for files that `build.rs` embeds with `include_str!` or `include_bytes!`. Use `build_script_data` for files the compiled build script reads when it runs.
+
 Use `crate.annotation_select` to add dependencies, native link dependencies, or compatibility constraints only for selected target triples:
 
 ```bzl

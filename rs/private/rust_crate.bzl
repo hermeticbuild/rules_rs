@@ -49,7 +49,8 @@ def rust_crate(
         disable_pipelining = False,
         rustc_env = {},
         skip_deps_verification = False,
-        crate_visibility = ["//visibility:public"]):
+        crate_visibility = ["//visibility:public"],
+        build_script_compile_data = []):
     license_attributes = []
     if license_expression or license_file:
         license_kind(
@@ -112,7 +113,7 @@ def rust_crate(
             emit_warnings = False,
             deps = build_deps,
             aliases = aliases,
-            compile_data = compile_data,
+            compile_data = compile_data + build_script_compile_data,
             crate_name = "build_script_build",
             crate_root = build_script,
             links = links,
