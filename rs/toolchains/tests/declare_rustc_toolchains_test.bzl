@@ -1,6 +1,7 @@
 """Analysis tests for workspace-declared Rust toolchains."""
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
+load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")
 load("//rs/toolchains:declare_rustc_toolchains.bzl", "declare_rustc_toolchains")
 
 _RUST_TOOLCHAIN = "@rules_rust//rust:toolchain_type"
@@ -9,6 +10,7 @@ _PLATFORM = "//command_line_option:platforms"
 _BOOTSTRAP = str(Label("@rules_rust//rust/private:bootstrap_setting"))
 _SOURCE_STDLIB = str(Label("//rs/private:source_stdlib_building"))
 _PACKAGE = "//rs/toolchains/tests:"
+_GATE = str(Label(_PACKAGE + "gate"))
 
 _ResolvedToolchains = provider(fields = ["rust", "cargo"])
 
@@ -52,7 +54,14 @@ def _selection_test_impl(ctx):
         asserts.equals(env, "", tc.iso_date)
     return analysistest.end(env)
 
-def _selection_test(triple, bootstrap = False, exec_triple = "x86_64-unknown-linux-gnu"):
+def _selection_test(triple, bootstrap = False, exec_triple = "x86_64-unknown-linux-gnu", gate = None):
+    # Later --extra_toolchains entries take precedence, so the gated toolchains win
+    # whenever their target_settings match.
+    gated_toolchains = [] if gate == None else [
+        str(Label(_PACKAGE + "gated_linux_x86_64_1_92_0_cargo")),
+        str(Label(_PACKAGE + "gated_linux_x86_64_to_non_bpf_targets_1_92_0")),
+    ]
+    gate_settings = {} if gate == None else {_GATE: gate}
     return analysistest.make(
         _selection_test_impl,
         attrs = {
@@ -79,8 +88,8 @@ def _selection_test(triple, bootstrap = False, exec_triple = "x86_64-unknown-lin
                 str(Label(_PACKAGE + "narrow_linux_x86_64_to_uefi_targets_1_92_0")),
                 str(Label(_PACKAGE + "narrow_linux_x86_64_to_uefi_targets_1_92_0_bootstrap")),
                 str(Label(_PACKAGE + "narrow_linux_x86_64_to_bpf_targets_1_92_0")),
-            ],
-        },
+            ] + gated_toolchains,
+        } | gate_settings,
     )
 
 _musl_test = _selection_test("x86_64-unknown-linux-musl")
@@ -101,6 +110,8 @@ _windows_gnu_test = _selection_test("x86_64-pc-windows-gnu")
 _windows_gnullvm_test = _selection_test("x86_64-pc-windows-gnullvm")
 _windows_msvc_test = _selection_test("x86_64-pc-windows-msvc")
 _windows_msvc_bootstrap_test = _selection_test("x86_64-pc-windows-msvc", bootstrap = True)
+_gate_on_test = _selection_test("x86_64-unknown-linux-musl", gate = True)
+_gate_off_test = _selection_test("x86_64-unknown-linux-musl", gate = False)
 
 def _analyze_declarations_impl(_ctx):
     return []
@@ -146,6 +157,17 @@ def declare_rustc_toolchains_test_suite(name):
             "x86_64-pc-windows-msvc",
         ],
     )
+    bool_flag(name = "gate", build_setting_default = False)
+    native.config_setting(name = "gate_on", flag_values = {":gate": "true"})
+    declare_rustc_toolchains(
+        name = "gated",
+        version = "1.92.0",
+        edition = "2024",
+        extra_rustc_flags = {"x86_64-unknown-linux-musl": ["--cfg=gated"]},
+        exec_triples = ["x86_64-unknown-linux-gnu"],
+        target_triples = ["x86_64-unknown-linux-musl"],
+        target_settings = [":gate_on"],
+    )
     declare_rustc_toolchains(
         name = "source_only",
         version = "1.92.0",
@@ -179,6 +201,8 @@ def declare_rustc_toolchains_test_suite(name):
         ("windows_gnullvm", _windows_gnullvm_test, {}),
         ("windows_msvc", _windows_msvc_test, {}),
         ("windows_msvc_bootstrap", _windows_msvc_bootstrap_test, {}),
+        ("gate_on", _gate_on_test, {"expected_cargo": "cargo", "expected_flags": ["--cfg=gated"]}),
+        ("gate_off", _gate_off_test, {}),
     ]:
         test_rule(
             name = test_name + "_test",

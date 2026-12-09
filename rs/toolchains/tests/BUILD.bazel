@@ -18,6 +18,7 @@ bzl_library(
     deps = [
         "//rs/toolchains:declare_rustc_toolchains",
         "@bazel_skylib//lib:unittest",
+        "@bazel_skylib//rules:common_settings",
     ],
 )
 

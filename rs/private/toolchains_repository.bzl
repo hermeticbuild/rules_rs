@@ -1,4 +1,5 @@
 def _toolchains_repository_impl(rctx):
+    target_settings = repr([str(label) for label in rctx.attr.target_settings])
     rctx.file(
         "BUILD.bazel",
         """\
@@ -22,6 +23,7 @@ declare_rustc_toolchains(
     edition = {edition},
     extra_rustc_flags = {extra_rustc_flags},
     extra_exec_rustc_flags = {extra_exec_rustc_flags},
+    target_settings = {target_settings},
     target_triples = {target_triples},
 )
 """.format(
@@ -29,6 +31,7 @@ declare_rustc_toolchains(
             edition = repr(rctx.attr.edition),
             extra_rustc_flags = repr(rctx.attr.extra_rustc_flags),
             extra_exec_rustc_flags = repr(rctx.attr.extra_exec_rustc_flags),
+            target_settings = target_settings,
             target_triples = repr(rctx.attr.target_triples),
         ),
     )
@@ -42,11 +45,13 @@ declare_rustfmt_toolchains(
     version = {version},
     rustfmt_version = {rustfmt_version},
     edition = {edition},
+    target_settings = {target_settings},
 )
 """.format(
             version = repr(rctx.attr.version),
             rustfmt_version = repr(rctx.attr.rustfmt_version),
             edition = repr(rctx.attr.edition),
+            target_settings = target_settings,
         ),
     )
 
@@ -58,10 +63,12 @@ load("@rules_rs//rs/toolchains:declare_rust_analyzer_toolchains.bzl", "declare_r
 declare_rust_analyzer_toolchains(
     version = {version},
     rust_analyzer_version = {rust_analyzer_version},
+    target_settings = {target_settings},
 )
 """.format(
             version = repr(rctx.attr.version),
             rust_analyzer_version = repr(rctx.attr.rust_analyzer_version),
+            target_settings = target_settings,
         ),
     )
 
@@ -77,6 +84,7 @@ toolchains_repository = repository_rule(
         "edition": attr.string(mandatory = True),
         "extra_rustc_flags": attr.string_list_dict(),
         "extra_exec_rustc_flags": attr.string_list_dict(),
+        "target_settings": attr.label_list(),
         "target_triples": attr.string_list(mandatory = True),
     },
 )
