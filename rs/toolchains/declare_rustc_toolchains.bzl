@@ -226,11 +226,15 @@ def declare_rustc_toolchains(
                 "@platforms//os:ios": ["-lSystem", "-lobjc", "-Wl,-framework,Security", "-Wl,-framework,Foundation", "-lresolv"],
                 "@llvm//constraints/windows/abi:gnu": ["-lws2_32", "-luserenv", "-lbcrypt", "-lntdll", "-lsynchronization"],
                 "@llvm//constraints/windows/abi:gnullvm": ["-lws2_32", "-luserenv", "-lbcrypt", "-lntdll", "-lsynchronization"],
+                # std imports from ntdll and kernel32. ntdll is never a default library, and kernel32
+                # normally arrives via the CRT's /DEFAULTLIB directives, which /NODEFAULTLIB drops.
                 "@llvm//constraints/windows/abi:msvc": [
                     "advapi32.lib",
                     "ws2_32.lib",
                     "userenv.lib",
                     "Bcrypt.lib",
+                    "ntdll.lib",
+                    "kernel32.lib",
                 ],
                 "//conditions:default": [],
             }),
