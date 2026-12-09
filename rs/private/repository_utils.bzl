@@ -65,6 +65,11 @@ _INHERITABLE_PACKAGE_FIELDS = [
 
 _INHERITED_DIR = "_rules_rs_inherited"
 
+def _inside_source(source, root):
+    return paths.starts_with(str(source), str(root)) and (
+        not source.exists or paths.starts_with(str(source.realpath), str(root.realpath))
+    )
+
 def inherit_workspace_package_fields(rctx, cargo_toml, workspace_cargo_toml, workspace_dir, package_dir, source_root = "."):
     """Resolve inherited metadata and copy workspace files into the member's Bazel package."""
     workspace_package = workspace_cargo_toml.get("workspace", {}).get("package", {})
@@ -90,7 +95,7 @@ def inherit_workspace_package_fields(rctx, cargo_toml, workspace_cargo_toml, wor
 
         source = workspace_dir.get_child(inherited)
         root = rctx.path(source_root)
-        if not paths.starts_with(str(source), str(root)) or (source.exists and not paths.starts_with(str(source.realpath), str(root.realpath))):
+        if not _inside_source(source, root):
             fail("workspace.package.%s resolves outside the source checkout: %s" % (field, inherited))
         if field == "readme" and not source.exists:
             # Cargo exposes an explicitly named README even if it is missing.
@@ -132,6 +137,41 @@ def _package_readme(package, package_dir):
                 break
     return readme
 
+def _metadata_license_file(rctx, package_dir, path):
+    if path == None or (type(path) == "dict" and path.get("workspace") == True):
+        return None
+    if type(path) != "string" or not path or paths.is_absolute(path):
+        fail("package.license-file must be a nonempty relative path")
+    source = package_dir.get_child(path)
+    local_root = getattr(rctx.attr, "path", "")
+    if local_root:
+        # Refetch when a previously missing license is created.
+        local_source = rctx.path(local_root).get_child(path)
+        rctx.watch(local_source)
+
+        # A local repository symlinks the crate's children, but not its parent.
+        if not paths.starts_with(str(source), str(package_dir)):
+            source = local_source
+    elif not _inside_source(source, rctx.path(".")):
+        fail("package.license-file resolves outside the source checkout: " + path)
+    if source.exists and source.is_dir:
+        fail("package.license-file names a directory: " + path)
+
+    # Inheritance already made this file addressable in the member's Bazel package.
+    if path == _INHERITED_DIR + "/license-file" and not any([source.dirname.get_child(name).exists for name in ["BUILD", "BUILD.bazel"]]):
+        return path
+
+    # An explicit path can cross a Bazel package boundary.
+    dest = "__rules_rs_cargo_license.txt"
+    if dest != path:
+        if dest in [entry.basename.lower() for entry in package_dir.readdir()]:
+            fail("%s already contains %s, which rules_rs uses for license metadata" % (package_dir, dest))
+
+        # If the file is missing, collecting its text reports the missing input.
+        if source.exists:
+            rctx.template(package_dir.get_child(dest), source, executable = False)
+    return dest
+
 def cargo_build_file_values(rctx, cargo_toml, gen_binaries, package_path = "", gen_build_script = None):
     package_dir = rctx.path(package_path or ".")
     package = cargo_toml["package"]
@@ -141,6 +181,7 @@ def cargo_build_file_values(rctx, cargo_toml, gen_binaries, package_path = "", g
     name = package["name"]
     version = package_version(package)
     parsed_version = parse_full_version(version)
+    license_expression = package.get("license", "")
     license_file = package.get("license-file")
 
     cargo_toml_env_vars = {
@@ -154,7 +195,7 @@ def cargo_build_file_values(rctx, cargo_toml, gen_binaries, package_path = "", g
         "CARGO_PKG_DESCRIPTION": package.get("description", "").replace("\n", "\\"),
         "CARGO_PKG_HOMEPAGE": package.get("homepage", ""),
         "CARGO_PKG_REPOSITORY": package.get("repository", ""),
-        "CARGO_PKG_LICENSE": package.get("license", ""),
+        "CARGO_PKG_LICENSE": license_expression,
         # Keep the table from `license-file.workspace = true` out of the environment.
         # Once callers resolve inherited paths, `package.get("license-file", "")` suffices.
         "CARGO_PKG_LICENSE_FILE": license_file if type(license_file) == "string" else "",
@@ -221,6 +262,8 @@ def cargo_build_file_values(rctx, cargo_toml, gen_binaries, package_path = "", g
             "has_lib": repr(has_lib),
             "is_proc_macro": repr(is_proc_macro),
             "links": repr(links),
+            "license_expression": repr(license_expression if type(license_expression) == "string" else ""),
+            "license_file": repr(_metadata_license_file(rctx, package_dir, package.get("license-file", package.get("license_file")))),
         },
     )
 
@@ -228,6 +271,8 @@ _RUST_CRATE_MACRO_CALL = """{indent}rust_crate(
 {indent}    name = {name},
 {indent}    crate_name = {crate_name},
 {indent}    purl = {purl},
+{indent}    license_expression = {license_expression},
+{indent}    license_file = {license_file},
 {indent}    version = {version},
 {indent}    crate_visibility = {crate_visibility},
 {indent}    aliases = {{
@@ -242,14 +287,14 @@ _RUST_CRATE_MACRO_CALL = """{indent}rust_crate(
 {indent}    data = [
 {indent}        {data}
 {indent}    ],
-{extra_compile_data_attr}{indent}    crate_features = {crate_features},
+{extra_compile_data_attr}{compile_data_attr}{indent}    crate_features = {crate_features},
 {indent}    triples = {triples},
 {indent}    conditional_crate_features = {conditional_crate_features},
 {indent}    crate_root = {crate_root},
 {indent}    edition = {edition},
 {rustc_env_attr}{indent}    rustc_flags = {rustc_flags}{conditional_rustc_flags},
 {indent}    tags = {tags},
-{indent}    target_compatible_with = RESOLVED_PLATFORMS + {target_compatible_with}{conditional_target_compatible_with},
+{disable_pipelining_attr}{indent}    target_compatible_with = RESOLVED_PLATFORMS + {target_compatible_with}{conditional_target_compatible_with},
 {indent}    links = {links},
 {indent}    build_script = {build_script},
 {build_script_compile_data_attr}{indent}    build_script_data = {build_script_data}{conditional_build_script_data},
@@ -291,6 +336,7 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
 
     list_indent = ",\n%s        " % indent
     extra_deps = " + " + extra_deps if extra_deps else ""
+    compile_data = [str(label) for label in getattr(attr, "compile_data", [])]
     extra_compile_data = getattr(attr, "extra_compile_data", [])
     extra_compile_data_attr = ""
     if extra_compile_data:
@@ -305,6 +351,7 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
     rustc_env = cargo_manifest_env | getattr(attr, "rustc_env", {})
     rustc_env_attr = "%s    rustc_env = %s,\n" % (indent, repr(rustc_env)) if rustc_env else ""
     skip_deps_verification_attr = "%s    skip_deps_verification = True,\n" % indent if skip_deps_verification else ""
+    disable_pipelining_attr = "%s    disable_pipelining = True,\n" % indent if getattr(attr, "disable_pipelining", False) else ""
 
     return _RUST_CRATE_MACRO_CALL.format(
         crate_visibility = repr([str(label) for label in attr.crate_visibility]),
@@ -312,6 +359,8 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
         name = values["name"],
         crate_name = values["crate_name"],
         purl = values["purl"],
+        license_expression = values["license_expression"],
+        license_file = values["license_file"],
         version = values["version"],
         aliases = list_indent.join(['"%s": "%s"' % kv for kv in attr.aliases.items()]),
         deps = list_indent.join(['"%s"' % d for d in sorted(deps)]),
@@ -320,6 +369,7 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
         link_deps = list_indent.join(['"%s"' % d for d in sorted(link_deps)]),
         conditional_link_deps = " + " + conditional_link_deps if conditional_link_deps else "",
         data = list_indent.join(['"%s"' % str(d) for d in attr.data]),
+        compile_data_attr = "%s    crate_compile_data = %s,\n" % (indent, repr(compile_data)) if compile_data else "",
         extra_compile_data_attr = extra_compile_data_attr,
         crate_features = repr(sorted(crate_features)),
         triples = repr(attr.crate_features_select.keys()),
@@ -330,6 +380,7 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
         rustc_flags = repr(rustc_flags),
         conditional_rustc_flags = " + " + conditional_rustc_flags if conditional_rustc_flags else "",
         tags = repr(attr.crate_tags),
+        disable_pipelining_attr = disable_pipelining_attr,
         target_compatible_with = repr(sorted(target_compatible_with)),
         conditional_target_compatible_with = " + " + conditional_target_compatible_with if conditional_target_compatible_with else "",
         links = values["links"],
@@ -395,6 +446,8 @@ rust_crate_attrs = {
     "rustc_flags_select": attr.string_list_dict(),
     "crate_tags": attr.string_list(),
     "data": attr.label_list(),
+    "disable_pipelining": attr.bool(),
+    "compile_data": attr.label_list(),
     "deps": attr.label_list(),
     "deps_select": _label_list_dict(),
     "link_deps": attr.label_list(),

@@ -241,6 +241,13 @@ will be removed after March 1, 2027. Set
 `incompatible_no_root_alias_targets = True` on `crate.from_cargo` once
 you have migrated the root aliases in your build.
 
+For `itoa = "0.4"` and `itoa_1 = { package = "itoa", version = "1" }`,
+`@crates//itoa` selects 0.4 and `@crates//itoa_1` selects 1.x. A renamed
+external dependency gets a shortcut when all uses agree on one target and
+the name is available, including on case-insensitive filesystems. When
+members use the same name differently, each can use its own `all_crate_deps()`
+and `aliases()` to get its declared version.
+
 ### Cargo lint configuration
 
 Enable Cargo lint configuration for a dependency closure through its
@@ -286,6 +293,19 @@ rust_library(
 
 The selection follows each member manifest for both virtual and non-virtual
 workspaces. Workspace lints are not applied to members that do not opt in.
+
+### Cargo license metadata
+
+Generated Rust libraries and binaries expose Cargo license metadata through their
+`package_metadata` attribute. The metadata preserves complete expressions such as
+`MIT OR Apache-2.0` and the contents of `license-file`. A file-only declaration uses
+`NOASSERTION`; a package with neither field has no license attribute.
+
+Registry, local, and Git crates use the same metadata generation. For an
+inherited Git license, the collector reads the same file that Cargo’s environment
+variables expose to the crate. An explicit license file can live in another
+Bazel package or alongside a local crate. If the declared file is missing, the
+crate can still compile. Collecting its license text reports the missing input.
 
 ## rust-analyzer
 

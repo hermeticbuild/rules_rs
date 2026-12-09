@@ -54,6 +54,31 @@ alias(
     visibility = %r,
 )""" % (name, actual, visibility)
 
+def _available_hub_renames(dep_by_rename, aliases, member_names, legacy_root_targets):
+    """Returns unambiguous Cargo renames whose Bazel package and target names are free."""
+    claimed_names = set(legacy_root_targets)
+    directories = list(member_names)
+    for name, _, _ in aliases:
+        claimed_names.add(name)
+        directory, separator, _ = name.partition("/")
+        directories.append(directory)
+        if separator and legacy_root_targets:
+            # Creating package //x would invalidate an existing root label //:x/y.
+            claimed_names.add(directory)
+
+    # Each shortcut writes <rename>/BUILD.bazel, including on case-insensitive hosts.
+    spelling_by_dir = {}
+    for name in directories + dep_by_rename.keys():
+        key = name.lower()
+        if spelling_by_dir.setdefault(key, name) != name:
+            spelling_by_dir[key] = None
+
+    return [
+        (name, fq)
+        for name, fq in sorted(dep_by_rename.items())
+        if fq != None and name not in claimed_names and spelling_by_dir[name.lower()] == name
+    ]
+
 def _render_cargo_lints_target(name, lint_flags):
     return """
 cargo_lints(
@@ -346,6 +371,8 @@ crate.annotation(
             rustc_flags = annotation.rustc_flags,
             rustc_flags_select = annotation.rustc_flags_select,
             data = annotation.data,
+            compile_data = annotation.compile_data,
+            disable_pipelining = annotation.disable_pipelining,
             deps = annotation.deps,
             crate_tags = annotation.tags,
             deps_select = deps_select,
@@ -420,7 +447,9 @@ crate.annotation(
     workspace_lints_present = cfg.generate_lint_config and "lints" in workspace_cargo_toml_json.get("workspace", {})
     workspace_manifest_path = paths.join(repo_root, "Cargo.toml")
     lint_configs = {}
-    package_lint_targets = []
+    lint_targets = [("cargo_lints", cargo_toml_lint_flags(workspace_cargo_toml_json))]
+    if workspace_lints_present:
+        lint_targets.append(("workspace_cargo_lints", workspace_cargo_toml_lint_flags(workspace_cargo_toml_json)))
     lint_packages = cargo_metadata["packages"] if cfg.generate_lint_config else []
     for index, package in enumerate(lint_packages):
         manifest_path = _normalize_path(package["manifest_path"])
@@ -441,7 +470,7 @@ crate.annotation(
             else:
                 target_name = "_cargo_lints_%d" % index
                 lint_configs[bazel_package] = "@%s//:%s" % (hub_name, target_name)
-                package_lint_targets.append((
+                lint_targets.append((
                     target_name,
                     cargo_toml_lint_flags(cargo_toml_json),
                 ))
@@ -503,6 +532,17 @@ crate.annotation(
             ["//visibility:public"],
         ))
 
+    legacy_root_targets = []
+    if not cfg.incompatible_no_root_alias_targets:
+        legacy_root_targets = ["_workspace_deps"] + [name for name, _ in lint_targets]
+    for rename, fq in _available_hub_renames(
+        workspace_resolution.workspace_dep_by_rename,
+        aliases,
+        [package["name"] for package in cargo_metadata["packages"]],
+        legacy_root_targets,
+    ):
+        aliases.append((rename, "//" + fq, package_by_fq[fq]["visibility"]))
+
     files = {}
     hub_contents = []
     for name, actual, visibility in aliases:
@@ -538,18 +578,7 @@ filegroup(
 
     hub_contents.append("""load("@rules_rs//rs/private:cargo_lints.bzl", "cargo_lints")""")
 
-    hub_contents.append(_render_cargo_lints_target(
-        "cargo_lints",
-        cargo_toml_lint_flags(workspace_cargo_toml_json),
-    ))
-
-    if workspace_lints_present:
-        hub_contents.append(_render_cargo_lints_target(
-            "workspace_cargo_lints",
-            workspace_cargo_toml_lint_flags(workspace_cargo_toml_json),
-        ))
-
-    for target_name, lint_flags in package_lint_targets:
+    for target_name, lint_flags in lint_targets:
         hub_contents.append(_render_cargo_lints_target(target_name, lint_flags))
 
     resolved_platforms = set([platform_label(triple, use_legacy_rules_rust_platforms) for triple in platform_triples])
@@ -1029,9 +1058,9 @@ _annotation = tag_class(
         "build_script_tags": attr.string_list(
             doc = "A list of tags to add to a crate's `cargo_build_script` target.",
         ),
-        # "compile_data": attr.label_list(
-        # doc = "A list of labels to add to a crate's `rust_library::compile_data` attribute.",
-        # ),
+        "compile_data": attr.label_list(
+            doc = "Additional files used when compiling the crate's library, proc macro, and binaries.",
+        ),
         # "compile_data_glob": attr.string_list(
         # doc = "A list of glob patterns to add to a crate's `rust_library::compile_data` attribute.",
         # ),
@@ -1050,9 +1079,9 @@ _annotation = tag_class(
         "tags": attr.string_list(
             doc = "A list of tags to add to a crate's generated targets.",
         ),
-        # "disable_pipelining": attr.bool(
-        #     doc = "If True, disables pipelining for library targets for this crate.",
-        # ),
+        "disable_pipelining": attr.bool(
+            doc = "If True, disables pipelining for library targets for this crate.",
+        ),
         "extra_aliased_targets": attr.string_dict(
             doc = "A dictionary mapping alias names in the hub repository to target names in the generated crate package.",
         ),
