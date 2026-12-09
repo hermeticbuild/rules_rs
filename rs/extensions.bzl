@@ -966,7 +966,7 @@ _from_cargo = tag_class(
             default = False,
         ),
         "validate_lockfile": attr.bool(
-            doc = "If true, fail if Cargo.lock versions don't satisfy Cargo.toml requirements.",
+            doc = "If true, fail if Cargo.lock versions don't satisfy Cargo.toml requirements or Cargo.lock lacks a Cargo.toml dependency.",
             default = True,
         ),
         "debug": attr.bool(),
