@@ -441,6 +441,40 @@ def _resolve_cargo_workspace_members_ignores_weak_features_for_unresolved_option
 
 resolve_cargo_workspace_members_ignores_weak_features_for_unresolved_optional_deps_test = unittest.make(_resolve_cargo_workspace_members_ignores_weak_features_for_unresolved_optional_deps_impl)
 
+def _workspace_members_use_different_versions_for_same_name_impl(ctx):
+    env = unittest.begin(ctx)
+    triple = "aarch64-apple-darwin"
+    packages = [{"name": "itoa", "version": version} for version in ["0.4.8", "1.0.19"]]
+    members = []
+    for member, plain, renamed in [("a", "0.4.8", "1.0.19"), ("b", "1.0.19", "0.4.8")]:
+        members.append({
+            "name": member,
+            "version": "0.1.0",
+            "dependencies": [
+                {"name": "itoa", "req": plain},
+                {"name": "itoa", "req": renamed, "rename": "shared"},
+            ],
+        })
+
+    graph = resolve_cargo_workspace_members(
+        None,
+        cargo_metadata = {"packages": members},
+        packages = packages,
+        workspace_members = [
+            {"name": member["name"], "version": member["version"], "dependencies": ["itoa 0.4.8", "itoa 1.0.19"]}
+            for member in members
+        ],
+        package_resolution = resolve_package_facts(packages, {"itoa-0.4.8": {}, "itoa-1.0.19": {}}),
+        annotations = {},
+        platforms = cargo_platforms([triple]),
+        materialize_workspace_members = False,
+    )
+    asserts.equals(env, None, graph.workspace_dep_by_rename.get("shared"))
+    asserts.equals(env, ["//itoa-0.4.8", "//itoa-1.0.19"], sorted(graph.workspace_dep_labels_by_triple[triple]))
+    return unittest.end(env)
+
+workspace_members_use_different_versions_for_same_name_test = unittest.make(_workspace_members_use_different_versions_for_same_name_impl)
+
 # Regression for https://github.com/hermeticbuild/rules_rs/issues/274.
 def _target_build_dependencies_impl(ctx):
     env = unittest.begin(ctx)
@@ -482,4 +516,5 @@ def cargo_workspace_graph_tests():
         select_dependency_version_uses_package_name_test,
         select_dependency_version_uses_req_for_duplicate_versions_test,
         split_lockfile_packages_finds_local_package_paths_test,
+        workspace_members_use_different_versions_for_same_name_test,
     )
