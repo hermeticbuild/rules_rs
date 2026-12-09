@@ -11,6 +11,11 @@ fn nested_member_reads_its_workspace_files() {
 }
 
 #[test]
+fn a_missing_explicit_license_keeps_its_declared_path() {
+    assert_eq!(missing_license::LICENSE_PATH, "MISSING.txt");
+}
+
+#[test]
 fn sibling_member_uses_its_own_workspace_and_preserves_its_files() {
     assert_eq!(bravo::LICENSE, "Bravo license");
     assert_eq!(bravo::CRATE_INPUT.trim_end(), "Crate-owned input");

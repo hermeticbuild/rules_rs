@@ -17,6 +17,8 @@ sh_test(
         "build.rs",
         "inheritance_test.rs",
         ":host_cargo",
+        "//:license_metadata_test.bzl",
+        "//:license_metadata_test.py",
         "@rules_rs//rs:extensions",
     ] + glob(["source/**"]),
     env_inherit = [
