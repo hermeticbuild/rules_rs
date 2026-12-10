@@ -132,6 +132,12 @@ def declare_rustc_toolchains(
         clippy_repo_label = "@clippy_{}_{}//:".format(triple_suffix, version_key)
         lld_label = _component(rust_lld, triple, rustc_repo_label + "rust-lld")
 
+        # Coverage uses rustc's own llvm-tools, not @llvm: the two LLVM majors can
+        # disagree on the profile format. Only coverage builds read them, so other
+        # builds don't fetch the archive.
+        llvm_tools_repo_label = "@llvm_tools_{}_{}//:".format(triple_suffix, version_key)
+        coverage = "@rules_rs//rs/private:collect_code_coverage"
+
         toolchain_prefix = name + "_" + triple_suffix + "_" + version_key
         rust_toolchain_name = toolchain_prefix + "_rust_toolchain"
         exec_compatible_with = [
@@ -169,8 +175,18 @@ def declare_rustc_toolchains(
                 "@llvm//constraints/windows/abi:gnu": "@llvm//tools:llvm-dlltool",
                 "//conditions:default": None,
             }),
-            llvm_cov = "@llvm//tools:llvm-cov",
-            llvm_profdata = "@llvm//tools:llvm-profdata",
+            llvm_cov = select({
+                coverage: rust_toolchain_component_label(llvm_tools_repo_label + "llvm_cov"),
+                "//conditions:default": None,
+            }),
+            llvm_lib = select({
+                coverage: rust_toolchain_component_label(llvm_tools_repo_label + "llvm_lib"),
+                "//conditions:default": None,
+            }),
+            llvm_profdata = select({
+                coverage: rust_toolchain_component_label(llvm_tools_repo_label + "llvm_profdata"),
+                "//conditions:default": None,
+            }),
             linker = select({
                 # Bare-metal targets link with the bundled rust-lld, as the Rust target specs do.
                 # The BPF toolchains below set their own linker.

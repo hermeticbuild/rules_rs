@@ -8,6 +8,7 @@ load("//rs/private:bpf_linker_repository.bzl", "BPF_LINKER_SUPPORTED_EXEC_TRIPLE
 load("//rs/private:cargo_repository.bzl", "cargo_repository")
 load("//rs/private:clippy_repository.bzl", "clippy_repository")
 load("//rs/private:host_cargo_repository.bzl", "host_cargo_repository")
+load("//rs/private:llvm_tools_repository.bzl", "llvm_tools_repository")
 load("//rs/private:rust_analyzer_repository.bzl", "rust_analyzer_repository")
 load(
     "//rs/private:rust_repository_utils.bzl",
@@ -313,6 +314,11 @@ def _toolchains_impl(mctx):
             _request_sha("rustc", base_version, iso_date, exec_triple)
             if version in rust_versions:
                 _request_sha("cargo", base_version, iso_date, exec_triple)
+
+                # Coverage uses the llvm-tools that shipped with this rustc.
+                # @llvm's llvm-profdata is a different LLVM major and rejects
+                # the profile format rustc writes.
+                _request_sha("llvm-tools", base_version, iso_date, exec_triple)
             for tool in preview_tools[version]:
                 _request_sha(tool, base_version, iso_date, exec_triple)
 
@@ -376,6 +382,15 @@ def _toolchains_impl(mctx):
                     version = base_version,
                     iso_date = iso_date,
                     sha256 = _sha_for("cargo", base_version, iso_date, exec_triple),
+                    urls = urls,
+                )
+
+                llvm_tools_repository(
+                    name = "llvm_tools_{}_{}".format(triple_suffix, version_key),
+                    triple = triple,
+                    version = base_version,
+                    iso_date = iso_date,
+                    sha256 = _sha_for("llvm-tools", base_version, iso_date, exec_triple),
                     urls = urls,
                 )
 
