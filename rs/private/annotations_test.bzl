@@ -250,7 +250,59 @@ def _visibility_uses_annotation_selection_impl(ctx):
     asserts.equals(env, public, annotation_for(other, "example", "1.0.0", "other").visibility)
     return unittest.end(env)
 
+def _crate_wildcard_annotation_merges_under_crate_annotation_impl(ctx):
+    env = unittest.begin(ctx)
+    annotations = build_annotation_map(
+        _mod(
+            annotations = [
+                _annotation(
+                    "*",
+                    build_script_env = {"CFLAGS": "wildcard", "HOST_CC": "cc"},
+                    build_script_toolchains = ["//:cc_env"],
+                ),
+                _annotation(
+                    "example",
+                    build_script_env = {"CFLAGS": "example"},
+                    patches = ["//:example.patch"],
+                ),
+            ],
+            annotation_selects = [
+                _annotation_select(
+                    "*",
+                    ["aarch64-apple-darwin"],
+                    build_script_env = {"MACOSX_DEPLOYMENT_TARGET": "11.0"},
+                ),
+                _annotation_select(
+                    "example",
+                    ["x86_64-unknown-linux-gnu"],
+                    build_script_tools = ["//:tool"],
+                ),
+            ],
+        ),
+        "repo",
+        _TRIPLES,
+    )
+
+    annotation = annotation_for(annotations, "example", "1.0.0", "repo")
+    asserts.equals(env, {"CFLAGS": "example", "HOST_CC": "cc"}, annotation.build_script_env)
+    asserts.equals(env, ["//:cc_env"], [str(label) for label in annotation.build_script_toolchains])
+    asserts.equals(env, ["//:example.patch"], annotation.patches)
+    asserts.equals(env, {
+        "aarch64-apple-darwin": [],
+        "x86_64-unknown-linux-gnu": ["//:tool"],
+    }, annotation.build_script_tools_select)
+    asserts.equals(env, {"aarch64-apple-darwin": {"MACOSX_DEPLOYMENT_TARGET": "11.0"}}, {
+        triple: json.decode(value)
+        for triple, value in annotation.build_script_env_select.items()
+    })
+
+    unannotated = annotation_for(annotations, "other", "1.0.0", "repo")
+    asserts.equals(env, {"CFLAGS": "wildcard", "HOST_CC": "cc"}, unannotated.build_script_env)
+    asserts.equals(env, ["//:cc_env"], [str(label) for label in unannotated.build_script_toolchains])
+    return unittest.end(env)
+
 visibility_uses_annotation_selection_test = unittest.make(_visibility_uses_annotation_selection_impl)
+crate_wildcard_annotation_merges_under_crate_annotation_test = unittest.make(_crate_wildcard_annotation_merges_under_crate_annotation_impl)
 
 exact_annotation_replaces_wildcard_and_composes_with_select_test = unittest.make(_exact_annotation_replaces_wildcard_and_composes_with_select_impl)
 wildcard_and_exact_select_payloads_compose_test = unittest.make(_wildcard_and_exact_select_payloads_compose_impl)
@@ -261,6 +313,7 @@ def annotations_tests():
     return unittest.suite(
         "annotations_tests",
         visibility_uses_annotation_selection_test,
+        crate_wildcard_annotation_merges_under_crate_annotation_test,
         exact_annotation_replaces_wildcard_and_composes_with_select_test,
         wildcard_and_exact_select_payloads_compose_test,
         wildcard_select_composes_with_exact_annotation_test,
