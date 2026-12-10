@@ -110,10 +110,50 @@ _WINDOWS_GNULLVM_CRATES = [
     "windows_x86_64_gnullvm",
 ]
 
+def _merge_wildcard_crate(wildcard, annotation):
+    """Layer a crate's annotation over the `crate = "*"` annotation.
+
+    Fields the crate annotation leaves at their default keep the wildcard
+    value. Lists, dicts and per-triple selects combine; other fields and
+    `visibility` take the crate annotation's value.
+    """
+    values = structs.to_dict(wildcard)
+    defaults = structs.to_dict(_DEFAULT_CRATE_ANNOTATION)
+    for field, value in structs.to_dict(annotation).items():
+        base = values[field]
+
+        # Tag-class string attributes use "" where the internal
+        # annotation representation uses None.
+        if value == defaults.get(field) or (value == "" and defaults.get(field) == None):
+            continue
+        if field == "build_script_env_select":
+            merged = {triple: json.decode(env) for triple, env in base.items()}
+            for triple, env in value.items():
+                merged[triple] = merged.get(triple, {}) | json.decode(env)
+            values[field] = {triple: json.encode(env) for triple, env in merged.items()}
+        elif field in _LIST_SELECT_FIELDS:
+            merged = dict(base)
+            for triple, items in value.items():
+                existing = merged.get(triple, [])
+                merged[triple] = existing + [item for item in items if item not in existing]
+            values[field] = merged
+        elif field == "additive_build_file_content":
+            values[field] = base + value
+        elif field != "visibility" and type(value) == "list":
+            values[field] = base + [item for item in value if item not in base]
+        elif type(value) == "dict":
+            values[field] = base | value
+        else:
+            values[field] = value
+    return _crate_annotation(**values)
+
 def annotation_for(annotations_by_crate, crate_name, version, hub_name):
-    """Return the annotation matching crate/version, falling back to '*' or default."""
+    """Return the annotation matching crate/version, falling back to '*' or default, layered over a crate '*' annotation."""
     version_map = annotations_by_crate.get(crate_name, {})
     annotation = version_map.get(version) or version_map.get("*")
+    wildcard = annotations_by_crate.get("*", {}).get("*")
+    if wildcard:
+        annotation = _merge_wildcard_crate(wildcard, annotation) if annotation else wildcard
     if annotation:
         if crate_name in _WINDOWS_GNULLVM_CRATES:
             implicit = _windows_gnullvm_implicit_annotation(crate_name, version, hub_name)
@@ -233,6 +273,17 @@ def _annotation_entry():
         "selects": {},
     }
 
+def _check_wildcard_crate(annotation, cfg_name):
+    if annotation.crate != "*":
+        return
+
+    # Feature resolution seeds annotation features per named crate, so
+    # features on every crate would render without being resolved.
+    if annotation.crate_features:
+        fail("crate_features is not supported on a crate = \"*\" annotation in repo %s" % cfg_name)
+    if annotation.version and annotation.version != "*":
+        fail("A crate = \"*\" annotation applies to all versions; got version %s in repo %s" % (annotation.version, cfg_name))
+
 def build_annotation_map(mod, cfg_name, platform_triples):
     """Build mapping {crate: {version|\"*\": annotation}} for a cfg name."""
     annotations = {}
@@ -240,6 +291,7 @@ def build_annotation_map(mod, cfg_name, platform_triples):
         if annotation.repositories and cfg_name not in annotation.repositories:
             continue
 
+        _check_wildcard_crate(annotation, cfg_name)
         version_key = annotation.version or "*"
         crate_map = annotations.setdefault(annotation.crate, {})
         entry = crate_map.setdefault(version_key, _annotation_entry())
@@ -251,6 +303,7 @@ def build_annotation_map(mod, cfg_name, platform_triples):
         if annotation.repositories and cfg_name not in annotation.repositories:
             continue
 
+        _check_wildcard_crate(annotation, cfg_name)
         version_key = annotation.version or "*"
         crate_map = annotations.setdefault(annotation.crate, {})
         entry = crate_map.setdefault(version_key, _annotation_entry())
