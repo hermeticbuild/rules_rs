@@ -24,7 +24,12 @@ def bazel_package_for(workspace_package, package_dir):
     """Return the Bazel package of a Cargo package directory relative to the workspace root."""
     if not package_dir:
         return workspace_package
-    return paths.normalize(paths.join(workspace_package, package_dir))
+    package = paths.normalize(paths.join(workspace_package, package_dir))
+    if package == ".":
+        return ""
+    if package == ".." or package.startswith("../"):
+        fail("Cargo package directory %s is outside the Bazel workspace (Cargo workspace in package %r)" % (package_dir, workspace_package))
+    return package
 
 def exclude_deps_from_features(features):
     return [f for f in features if not f.startswith("dep:")]
@@ -628,7 +633,10 @@ def workspace_dep_data(
             if not bazel_target:
                 if not dep_path:
                     continue
-                bazel_target = "//" + bazel_package_for(workspace_package, relative_to_workspace(dep_path, repo_root))
+                dep_package = bazel_package_for(workspace_package, relative_to_workspace(dep_path, repo_root))
+                if not dep_package:
+                    fail("%s depends on %s at the Bazel workspace root, which has no package name to use as a target" % (package["name"], dep["name"]))
+                bazel_target = "//" + dep_package
 
             if dep_path and normalize_path(dep_path) == package_manifest_dir:
                 continue
