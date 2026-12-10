@@ -1,5 +1,6 @@
 load("@bazel_lib//:bzl_library.bzl", "bzl_library")
-load(":declare_rustc_toolchains_test.bzl", "declare_rustc_toolchains_test_suite")
+load("//rs:cargo_build_script.bzl", "cargo_build_script")
+load(":declare_rustc_toolchains_test.bzl", "build_script_linker_test", "declare_rustc_toolchains_test_suite")
 load(":declare_tool_toolchains_test.bzl", "declare_tool_toolchains_test_suite")
 
 filegroup(
@@ -9,6 +10,34 @@ filegroup(
 )
 
 declare_rustc_toolchains_test_suite(name = "declare_rustc_toolchains_tests")
+
+cargo_build_script(
+    name = "build_script_with_cc_toolchain",
+    srcs = ["build.rs"],
+    edition = "2021",
+    tags = ["manual"],
+    use_cc_toolchain = 1,
+)
+
+cargo_build_script(
+    name = "build_script_without_cc_toolchain",
+    srcs = ["build.rs"],
+    edition = "2021",
+    tags = ["manual"],
+    use_cc_toolchain = 0,
+)
+
+build_script_linker_test(
+    name = "build_script_with_cc_toolchain_test",
+    expect_rust_lld = False,
+    target_under_test = ":build_script_with_cc_toolchain",
+)
+
+build_script_linker_test(
+    name = "build_script_without_cc_toolchain_test",
+    expect_rust_lld = True,
+    target_under_test = ":build_script_without_cc_toolchain",
+)
 
 declare_tool_toolchains_test_suite(name = "declare_tool_toolchains_tests")
 
