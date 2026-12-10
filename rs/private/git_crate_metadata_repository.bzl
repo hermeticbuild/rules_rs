@@ -15,6 +15,7 @@ def crate(
         has_lib,
         binaries,
         package_metadata_bazel_deps,
+        package_metadata_bazel_link_deps,
         license_expression,
         license_file):
 {rust_crate_call}""".format(
@@ -40,6 +41,7 @@ def crate(
                 version = repr(rctx.attr.package_version),
             ),
             extra_deps = "package_metadata_bazel_deps",
+            extra_link_deps = "package_metadata_bazel_link_deps",
             indent = "    ",
         ),
     ))
