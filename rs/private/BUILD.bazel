@@ -28,6 +28,12 @@ config_setting(
     visibility = ["//visibility:public"],
 )
 
+config_setting(
+    name = "collect_code_coverage",
+    values = {"collect_code_coverage": "true"},
+    visibility = ["//visibility:public"],
+)
+
 rust_stdlib_filegroup(
     name = "empty_stdlib",
     srcs = [],
@@ -261,6 +267,16 @@ bzl_library(
     srcs = ["clippy_repository.bzl"],
     visibility = ["//rs:__subpackages__"],
     deps = [":rust_repository_utils"],
+)
+
+bzl_library(
+    name = "llvm_tools_repository",
+    srcs = ["llvm_tools_repository.bzl"],
+    visibility = ["//rs:__subpackages__"],
+    deps = [
+        "//rs/private:rust_repository_utils",
+        "@rules_rust//rust/platform:bzl_lib",
+    ],
 )
 
 bzl_library(
