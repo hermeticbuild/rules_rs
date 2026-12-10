@@ -1,6 +1,7 @@
 """Unit tests for `cfg_parser.bzl`."""
 
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
+load("//rs/platforms:triples.bzl", "ALL_TARGET_TRIPLES")
 load(":cfg_parser.bzl", "cfg_matches", "cfg_matches_expr_for_cfg_attrs", "cfg_matches_expr_for_triples", "triple_to_cfg_attrs")
 
 def _cfg(expr):
@@ -312,9 +313,171 @@ def _triple_normalization_test_impl(ctx):
 
 triple_normalization_test = unittest.make(_triple_normalization_test_impl)
 
+# `rustc 1.95.0 --print cfg --target <triple>` for every supported triple,
+# grouped by their `target_has_atomic` values.
+_RUSTC_TARGET_HAS_ATOMIC = [
+    (
+        [],
+        [
+            "bpfeb-unknown-none",
+            "bpfel-unknown-none",
+            "riscv32imc-unknown-none-elf",
+            "thumbv6m-none-eabi",
+        ],
+    ),
+    (
+        ["8", "16", "32", "ptr"],
+        [
+            "arm-linux-androideabi",
+            "powerpc-unknown-freebsd",
+            "powerpc-unknown-linux-gnu",
+            "powerpc-unknown-linux-musl",
+            "powerpc-unknown-netbsd",
+            "powerpc-unknown-openbsd",
+            "riscv32imac-unknown-none-elf",
+            "thumbv7em-none-eabi",
+            "thumbv7em-none-eabihf",
+            "thumbv7m-none-eabi",
+            "thumbv8m.main-none-eabi",
+            "thumbv8m.main-none-eabihf",
+        ],
+    ),
+    (
+        ["8", "16", "32", "64", "ptr"],
+        [
+            "arm-unknown-linux-gnueabi",
+            "arm-unknown-linux-gnueabihf",
+            "arm-unknown-linux-musleabi",
+            "arm-unknown-linux-musleabihf",
+            "armv7-linux-androideabi",
+            "armv7-unknown-freebsd",
+            "armv7-unknown-linux-gnueabi",
+            "armv7-unknown-linux-gnueabihf",
+            "armv7-unknown-linux-musleabi",
+            "armv7-unknown-linux-musleabihf",
+            "armv7-unknown-netbsd-eabihf",
+            "i386-apple-ios",
+            "i686-apple-darwin",
+            "i686-linux-android",
+            "i686-pc-windows-gnu",
+            "i686-pc-windows-gnullvm",
+            "i686-pc-windows-msvc",
+            "i686-unknown-freebsd",
+            "i686-unknown-linux-gnu",
+            "i686-unknown-linux-musl",
+            "i686-unknown-netbsd",
+            "i686-unknown-openbsd",
+            "i686-unknown-uefi",
+            "loongarch64-unknown-linux-gnu",
+            "loongarch64-unknown-linux-musl",
+            "loongarch64-unknown-none",
+            "powerpc64-unknown-freebsd",
+            "powerpc64-unknown-linux-gnu",
+            "powerpc64-unknown-openbsd",
+            "powerpc64le-unknown-freebsd",
+            "powerpc64le-unknown-linux-gnu",
+            "powerpc64le-unknown-linux-musl",
+            "riscv64-linux-android",
+            "riscv64gc-unknown-freebsd",
+            "riscv64gc-unknown-fuchsia",
+            "riscv64gc-unknown-linux-gnu",
+            "riscv64gc-unknown-linux-musl",
+            "riscv64gc-unknown-netbsd",
+            "riscv64gc-unknown-none-elf",
+            "riscv64gc-unknown-openbsd",
+            "sparc64-unknown-linux-gnu",
+            "sparc64-unknown-netbsd",
+            "sparc64-unknown-openbsd",
+            "wasm32-unknown-emscripten",
+            "wasm32-unknown-unknown",
+            "wasm32-wasip1",
+            "wasm32-wasip1-threads",
+            "wasm32-wasip2",
+            "wasm64-unknown-unknown",
+            "x86_64-linux-android",
+            "x86_64-pc-nto-qnx710",
+            "x86_64-pc-nto-qnx800",
+            "x86_64-unknown-freebsd",
+            "x86_64-unknown-linux-gnu",
+            "x86_64-unknown-linux-musl",
+            "x86_64-unknown-netbsd",
+            "x86_64-unknown-none",
+            "x86_64-unknown-openbsd",
+            "x86_64-unknown-uefi",
+        ],
+    ),
+    (
+        ["8", "16", "32", "64", "128", "ptr"],
+        [
+            "aarch64-apple-darwin",
+            "aarch64-apple-ios",
+            "aarch64-apple-ios-macabi",
+            "aarch64-apple-ios-sim",
+            "aarch64-linux-android",
+            "aarch64-pc-windows-gnullvm",
+            "aarch64-pc-windows-msvc",
+            "aarch64-unknown-freebsd",
+            "aarch64-unknown-fuchsia",
+            "aarch64-unknown-linux-gnu",
+            "aarch64-unknown-linux-musl",
+            "aarch64-unknown-netbsd",
+            "aarch64-unknown-none",
+            "aarch64-unknown-none-softfloat",
+            "aarch64-unknown-nto-qnx710",
+            "aarch64-unknown-nto-qnx800",
+            "aarch64-unknown-openbsd",
+            "aarch64-unknown-uefi",
+            "arm64e-apple-darwin",
+            "arm64e-apple-ios",
+            "s390x-unknown-linux-gnu",
+            "s390x-unknown-linux-musl",
+            "x86_64-apple-darwin",
+            "x86_64-apple-ios",
+            "x86_64-apple-ios-macabi",
+            "x86_64-pc-windows-gnu",
+            "x86_64-pc-windows-gnullvm",
+            "x86_64-pc-windows-msvc",
+            "x86_64-unknown-fuchsia",
+        ],
+    ),
+]
+
+def _target_has_atomic_test_impl(ctx):
+    env = unittest.begin(ctx)
+
+    covered = []
+    for widths, triples in _RUSTC_TARGET_HAS_ATOMIC:
+        for triple in triples:
+            asserts.equals(env, widths, triple_to_cfg_attrs(triple)["target_has_atomic"], triple)
+            covered.append(triple)
+    asserts.equals(env, sorted(ALL_TARGET_TRIPLES), sorted(covered), "triples missing from _RUSTC_TARGET_HAS_ATOMIC")
+
+    # Crates add fallbacks such as portable-atomic for targets without native
+    # atomics; they must not apply to targets that have them.
+    linux_gnu = "x86_64-unknown-linux-gnu"
+    asserts.true(env, cfg_matches(_cfg('target_has_atomic = "64"'), linux_gnu))
+    asserts.true(env, cfg_matches(_cfg('target_has_atomic = "ptr"'), linux_gnu))
+    asserts.false(env, cfg_matches(_cfg('not(target_has_atomic = "64")'), linux_gnu))
+    asserts.false(env, cfg_matches(_cfg('target_has_atomic = "128"'), linux_gnu))
+    asserts.true(env, cfg_matches(_cfg('target_has_atomic = "128"'), "x86_64-pc-windows-msvc"))
+    asserts.true(env, cfg_matches(_cfg('not(target_has_atomic = "64")'), "thumbv7em-none-eabihf"))
+    asserts.true(env, cfg_matches(_cfg('not(target_has_atomic = "ptr")'), "thumbv6m-none-eabi"))
+    asserts.false(env, cfg_matches(_cfg("target_has_atomic"), linux_gnu))
+
+    results = cfg_matches_expr_for_triples(
+        _cfg('not(target_has_atomic = "ptr")'),
+        [linux_gnu, "riscv32imac-unknown-none-elf", "riscv32imc-unknown-none-elf"],
+    )
+    asserts.equals(env, ["riscv32imc-unknown-none-elf"], results.matches)
+
+    return unittest.end(env)
+
+target_has_atomic_test = unittest.make(_target_has_atomic_test_impl)
+
 def cfg_parser_tests():
     return unittest.suite(
         "cfg_parser_tests",
         cfg_parser_smoke_test,
         triple_normalization_test,
+        target_has_atomic_test,
     )
