@@ -975,7 +975,7 @@ _from_cargo = tag_class(
 
 _ANNOTATION_COMMON_ATTRS = {
     "crate": attr.string(
-        doc = "The name of the crate the annotation is applied to",
+        doc = "The name of the crate the annotation is applied to, or `*` for every crate. A crate's own annotation is layered over the `*` annotation.",
         mandatory = True,
     ),
     "version": attr.string(
