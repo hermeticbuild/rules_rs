@@ -82,6 +82,26 @@ def _crate_annotation(
 
 _DEFAULT_CRATE_ANNOTATION = _crate_annotation()
 
+UNSET_VISIBILITY = Label("//rs/private:unset_visibility")
+
+_UNSET_VALUES = {
+    "gen_build_script": "",
+    "visibility": [UNSET_VISIBILITY],
+    "workspace_cargo_toml": "",
+}
+
+def _is_unset(field, value):
+    return field in _UNSET_VALUES and value == _UNSET_VALUES[field]
+
+def _resolve_unset(annotation):
+    """Replace values the annotation left unset with the built-in defaults."""
+    values = structs.to_dict(annotation)
+    defaults = structs.to_dict(_DEFAULT_CRATE_ANNOTATION)
+    for field in _UNSET_VALUES:
+        if _is_unset(field, values[field]):
+            values[field] = defaults[field]
+    return _crate_annotation(**values)
+
 _WINDOWS_GNULLVM_ADDITIVE_BUILD_FILE_CONTENT = """
 load("@rules_cc//cc:defs.bzl", "cc_import")
 
@@ -111,22 +131,13 @@ _WINDOWS_GNULLVM_CRATES = [
 ]
 
 def _merge_wildcard_crate(wildcard, annotation):
-    """Layer a crate's annotation over the `crate = "*"` annotation.
-
-    Fields the crate annotation leaves at their default keep the wildcard
-    value. Lists, dicts and per-triple selects combine; other fields and
-    `visibility` take the crate annotation's value.
-    """
+    """Layer a crate's annotation over the `crate = "*"` annotation; collections combine, flags OR, set single values win."""
     values = structs.to_dict(wildcard)
-    defaults = structs.to_dict(_DEFAULT_CRATE_ANNOTATION)
     for field, value in structs.to_dict(annotation).items():
         base = values[field]
-
-        # Tag-class string attributes use "" where the internal
-        # annotation representation uses None.
-        if value == defaults.get(field) or (value == "" and defaults.get(field) == None):
+        if _is_unset(field, value) or value == None or value == "":
             continue
-        if field == "build_script_env_select":
+        elif field == "build_script_env_select":
             merged = {triple: json.decode(env) for triple, env in base.items()}
             for triple, env in value.items():
                 merged[triple] = merged.get(triple, {}) | json.decode(env)
@@ -143,6 +154,8 @@ def _merge_wildcard_crate(wildcard, annotation):
             values[field] = base + [item for item in value if item not in base]
         elif type(value) == "dict":
             values[field] = base | value
+        elif type(value) == "bool":
+            values[field] = base or value
         else:
             values[field] = value
     return _crate_annotation(**values)
@@ -162,7 +175,7 @@ def annotation_for(annotations_by_crate, crate_name, version, hub_name):
             for field, value in structs.to_dict(annotation).items():
                 # Tag-class string attributes use "" where the internal
                 # annotation representation uses None.
-                if value == defaults.get(field) or (value == "" and defaults.get(field) == None):
+                if _is_unset(field, value) or value == defaults.get(field) or (value == "" and defaults.get(field) == None):
                     continue
                 if field == "deps":
                     values[field] += value
@@ -172,8 +185,8 @@ def annotation_for(annotations_by_crate, crate_name, version, hub_name):
                     values[field] += value
                 else:
                     values[field] = value
-            return _crate_annotation(**values)
-        return annotation
+            return _resolve_unset(_crate_annotation(**values))
+        return _resolve_unset(annotation)
 
     if crate_name in _WINDOWS_GNULLVM_CRATES:
         return _windows_gnullvm_implicit_annotation(crate_name, version, hub_name)
@@ -314,7 +327,7 @@ def build_annotation_map(mod, cfg_name, platform_triples):
         wildcard_annotation = wildcard_entry["annotation"] if wildcard_entry else None
         wildcard_selects = wildcard_entry["selects"] if wildcard_entry else {}
         for version, entry in crate_map.items():
-            values = dict(entry["annotation"] or wildcard_annotation or structs.to_dict(_DEFAULT_CRATE_ANNOTATION))
+            values = dict(entry["annotation"] or wildcard_annotation or (structs.to_dict(_DEFAULT_CRATE_ANNOTATION) | _UNSET_VALUES))
             _normalize_select_maps(values)
             selects = {}
             _merge_select_maps(selects, wildcard_selects)

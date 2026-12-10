@@ -1,5 +1,5 @@
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load(":annotations.bzl", "annotation_for", "build_annotation_map")
+load(":annotations.bzl", "UNSET_VISIBILITY", "annotation_for", "build_annotation_map")
 
 _TRIPLES = [
     "aarch64-apple-darwin",
@@ -27,9 +27,10 @@ _ANNOTATION_DEFAULTS = {
     "crate_features": [],
     "data": [],
     "deps": [],
+    "disable_pipelining": False,
     "extra_aliased_targets": {},
     "gen_binaries": [],
-    "gen_build_script": "auto",
+    "gen_build_script": "",
     "link_deps": [],
     "patch_args": [],
     "patch_tool": "",
@@ -40,8 +41,8 @@ _ANNOTATION_DEFAULTS = {
     "tags": [],
     "target_compatible_with": [],
     "use_git": False,
-    "visibility": [Label("//visibility:public")],
-    "workspace_cargo_toml": "Cargo.toml",
+    "visibility": [UNSET_VISIBILITY],
+    "workspace_cargo_toml": "",
 }
 
 _ANNOTATION_SELECT_DEFAULTS = {
@@ -301,8 +302,99 @@ def _crate_wildcard_annotation_merges_under_crate_annotation_impl(ctx):
     asserts.equals(env, ["//:cc_env"], [str(label) for label in unannotated.build_script_toolchains])
     return unittest.end(env)
 
+def _crate_annotation_single_values_layer_over_wildcard_impl(ctx):
+    env = unittest.begin(ctx)
+    public = [Label("//visibility:public")]
+    private = [Label("//visibility:private")]
+    wildcard_values = dict(
+        allow_build_script_to_detect_nonhermetic_paths = True,
+        disable_pipelining = True,
+        gen_build_script = "off",
+        patch_tool = "gpatch",
+        use_git = True,
+        visibility = private,
+        workspace_cargo_toml = "crates/Cargo.toml",
+    )
+    annotations = build_annotation_map(
+        _mod(annotations = [
+            _annotation("*", **wildcard_values),
+            _annotation("inherits", patches = ["//:inherits.patch"]),
+            _annotation(
+                "explicit",
+                gen_build_script = "auto",
+                visibility = public,
+                workspace_cargo_toml = "Cargo.toml",
+            ),
+            _annotation("empty_visibility", visibility = []),
+        ]),
+        "repo",
+        _TRIPLES,
+    )
+
+    for crate in ["inherits", "unannotated"]:
+        annotation = annotation_for(annotations, crate, "1.0.0", "repo")
+        asserts.true(env, annotation.allow_build_script_to_detect_nonhermetic_paths)
+        asserts.true(env, annotation.disable_pipelining)
+        asserts.equals(env, "off", annotation.gen_build_script)
+        asserts.equals(env, "gpatch", annotation.patch_tool)
+        asserts.true(env, annotation.use_git)
+        asserts.equals(env, private, annotation.visibility)
+        asserts.equals(env, "crates/Cargo.toml", annotation.workspace_cargo_toml)
+
+    explicit = annotation_for(annotations, "explicit", "1.0.0", "repo")
+    asserts.true(env, explicit.allow_build_script_to_detect_nonhermetic_paths)
+    asserts.true(env, explicit.disable_pipelining)
+    asserts.equals(env, "auto", explicit.gen_build_script)
+    asserts.true(env, explicit.use_git)
+    asserts.equals(env, public, explicit.visibility)
+    asserts.equals(env, "Cargo.toml", explicit.workspace_cargo_toml)
+
+    asserts.equals(env, [], annotation_for(annotations, "empty_visibility", "1.0.0", "repo").visibility)
+    return unittest.end(env)
+
+def _unset_single_values_use_defaults_impl(ctx):
+    env = unittest.begin(ctx)
+    annotations = build_annotation_map(
+        _mod(
+            annotations = [
+                _annotation("*", patches = ["//:wildcard.patch"]),
+                _annotation("example", patches = ["//:example.patch"]),
+                _annotation("flagged", disable_pipelining = True, use_git = True),
+            ],
+            annotation_selects = [
+                _annotation_select("selected", ["x86_64-unknown-linux-gnu"], deps = ["//:dep"]),
+            ],
+        ),
+        "repo",
+        _TRIPLES,
+    )
+
+    for crate in ["example", "selected", "unannotated"]:
+        annotation = annotation_for(annotations, crate, "1.0.0", "repo")
+        asserts.false(env, annotation.allow_build_script_to_detect_nonhermetic_paths)
+        asserts.false(env, annotation.disable_pipelining)
+        asserts.equals(env, "auto", annotation.gen_build_script)
+        asserts.false(env, annotation.use_git)
+        asserts.equals(env, [Label("//visibility:public")], annotation.visibility)
+        asserts.equals(env, "Cargo.toml", annotation.workspace_cargo_toml)
+
+    flagged = annotation_for(annotations, "flagged", "1.0.0", "repo")
+    asserts.false(env, flagged.allow_build_script_to_detect_nonhermetic_paths)
+    asserts.true(env, flagged.disable_pipelining)
+    asserts.true(env, flagged.use_git)
+
+    no_wildcard = build_annotation_map(_mod(annotations = [_annotation("example")]), "repo", _TRIPLES)
+    annotation = annotation_for(no_wildcard, "example", "1.0.0", "repo")
+    asserts.false(env, annotation.disable_pipelining)
+    asserts.equals(env, "auto", annotation.gen_build_script)
+    asserts.equals(env, [Label("//visibility:public")], annotation.visibility)
+    asserts.equals(env, "Cargo.toml", annotation.workspace_cargo_toml)
+    return unittest.end(env)
+
 visibility_uses_annotation_selection_test = unittest.make(_visibility_uses_annotation_selection_impl)
 crate_wildcard_annotation_merges_under_crate_annotation_test = unittest.make(_crate_wildcard_annotation_merges_under_crate_annotation_impl)
+crate_annotation_single_values_layer_over_wildcard_test = unittest.make(_crate_annotation_single_values_layer_over_wildcard_impl)
+unset_single_values_use_defaults_test = unittest.make(_unset_single_values_use_defaults_impl)
 
 exact_annotation_replaces_wildcard_and_composes_with_select_test = unittest.make(_exact_annotation_replaces_wildcard_and_composes_with_select_impl)
 wildcard_and_exact_select_payloads_compose_test = unittest.make(_wildcard_and_exact_select_payloads_compose_impl)
@@ -314,6 +406,8 @@ def annotations_tests():
         "annotations_tests",
         visibility_uses_annotation_selection_test,
         crate_wildcard_annotation_merges_under_crate_annotation_test,
+        crate_annotation_single_values_layer_over_wildcard_test,
+        unset_single_values_use_defaults_test,
         exact_annotation_replaces_wildcard_and_composes_with_select_test,
         wildcard_and_exact_select_payloads_compose_test,
         wildcard_select_composes_with_exact_annotation_test,

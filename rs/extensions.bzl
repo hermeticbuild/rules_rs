@@ -2,7 +2,7 @@ load("@bazel_features//:features.bzl", "bazel_features")
 load("@bazel_skylib//lib:paths.bzl", "paths")
 load("@host_cargo//:defs.bzl", "RS_HOST_CARGO_LABEL")
 load("@toml2json//toml:defs.bzl", "toml")
-load("//rs/private:annotations.bzl", "annotation_for", "build_annotation_map", "well_known_annotation_snippet_paths")
+load("//rs/private:annotations.bzl", "UNSET_VISIBILITY", "annotation_for", "build_annotation_map", "well_known_annotation_snippet_paths")
 load("//rs/private:cargo_credentials.bzl", "load_cargo_credentials")
 load(
     "//rs/private:cargo_workspace_graph.bzl",
@@ -1080,6 +1080,7 @@ _annotation = tag_class(
             doc = "A list of tags to add to a crate's generated targets.",
         ),
         "disable_pipelining": attr.bool(
+            default = False,
             doc = "If True, disables pipelining for library targets for this crate.",
         ),
         "extra_aliased_targets": attr.string_dict(
@@ -1092,9 +1093,9 @@ _annotation = tag_class(
             doc = "As a list, the subset of the crate's bins that should get `rust_binary` targets produced.",
         ),
         "gen_build_script": attr.string(
-            doc = "An authoritative flag to determine whether or not to produce `cargo_build_script` targets for the current crate. Supported values are 'on', 'off', and 'auto'.",
-            values = ["auto", "on", "off"],
-            default = "auto",
+            doc = "An authoritative flag to determine whether or not to produce `cargo_build_script` targets for the current crate. Supported values are 'on', 'off', and 'auto'. Defaults to 'auto'.",
+            values = ["", "auto", "on", "off"],
+            default = "",
         ),
         # "override_target_bin": attr.label(
         #     doc = "An optional alternate target to use when something depends on this crate to allow the parent repo to provide its own version of this dependency.",
@@ -1128,16 +1129,17 @@ _annotation = tag_class(
         # ),
         "strip_prefix": attr.string(),
         "use_git": attr.bool(
+            default = False,
             doc = "For a Git crate, fetch the complete Git checkout instead of a GitHub source archive. " +
                   "Applies to all crates sharing this Git commit in the hub. Fails if allow_git_cli is false after any RULES_RS_ALLOW_GIT override.",
         ),
         "visibility": attr.label_list(
-            default = ["//visibility:public"],
-            doc = "Visibility of generated libraries, procedural macros, binaries, and hub aliases. Labels resolve in the declaring module. Generated dependencies within the Cargo closure retain access; package metadata remains public.",
+            default = [UNSET_VISIBILITY],
+            doc = "Visibility of generated libraries, procedural macros, binaries, and hub aliases. Defaults to public. Labels resolve in the declaring module. Generated dependencies within the Cargo closure retain access; package metadata remains public.",
         ),
         "workspace_cargo_toml": attr.string(
             doc = "For crates from git, the ruleset assumes the (workspace) Cargo.toml is in the repo root. This attribute overrides the assumption.",
-            default = "Cargo.toml",
+            default = "",
         ),
     },
 )
