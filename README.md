@@ -458,6 +458,16 @@ crate.annotation_select(
 )
 ```
 
+Use `crate = "*"` to annotate every crate. A crate's own annotation is layered over it: lists, dictionaries and per-triple selects combine. Flags such as `disable_pipelining` and `use_git` are on if either annotation sets them. For `gen_build_script`, `workspace_cargo_toml` and `visibility`, a value set in the crate's annotation wins; if it is not set there, the `crate = "*"` value applies; if neither sets it, the default applies. `crate_features` is not supported there.
+
+```bzl
+crate.annotation(
+    crate = "*",
+    build_script_env = {"CFLAGS": "-g0"},
+    build_script_toolchains = ["//toolchains:build_script_env"],
+)
+```
+
 </details>
 
 <details>
