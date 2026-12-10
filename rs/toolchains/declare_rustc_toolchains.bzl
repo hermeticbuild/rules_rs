@@ -59,8 +59,8 @@ def declare_rustc_toolchains(
       clippy_driver: Optional clippy-driver label or labels keyed by execution triple.
       cargo_clippy: Optional cargo-clippy label or labels keyed by execution triple.
       rust_objcopy: Optional rust-objcopy label or labels keyed by execution triple.
-      rust_lld: Optional rust-lld label or labels keyed by execution triple. Links bare-metal
-        (`@platforms//os:none`) and wasm targets.
+      rust_lld: Optional rust-lld label or labels keyed by execution triple. Links UEFI
+        and wasm targets, and any target or build script that has no cc toolchain.
       bpf_linker: Optional bpf-linker label or labels keyed by execution triple.
       rust_std: Optional standard-library label or labels keyed by target triple.
     """
@@ -171,15 +171,10 @@ def declare_rustc_toolchains(
             }),
             llvm_cov = "@llvm//tools:llvm-cov",
             llvm_profdata = "@llvm//tools:llvm-profdata",
-            linker = select({
-                # Bare-metal targets link with the bundled rust-lld, as the Rust target specs do.
-                # The BPF toolchains below set their own linker.
-                "@platforms//os:uefi": lld_label,
-                "@platforms//os:none": lld_label,
-                "@platforms//cpu:wasm32": lld_label,
-                "@platforms//cpu:wasm64": lld_label,
-                "//conditions:default": None,
-            }),
+            # rules_rust links with the cc_toolchain when there is one and falls back to this
+            # linker when there is none, as for bare-metal targets or a cargo_build_script with
+            # use_cc_toolchain = 0. The BPF toolchains below set their own linker.
+            linker = lld_label,
             linker_type = "direct",
             rust_objcopy = _component(rust_objcopy, triple, rustc_repo_label + "rust-objcopy"),
             rustc_lib = _component(rustc_lib, triple, rustc_repo_label + "rustc_lib"),
