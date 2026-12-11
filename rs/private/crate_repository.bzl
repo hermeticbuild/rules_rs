@@ -3,7 +3,7 @@ load("@bazel_tools//tools/build_defs/repo:utils.bzl", "get_auth", "patch")
 load("@toml2json//toml:defs.bzl", "toml")
 load(":cargo_credentials.bzl", "repository_registry_auth_headers")
 load(":registry_utils.bzl", "registry_download_url_from_template")
-load(":repository_utils.bzl", "cargo_build_file_values", "common_attrs", "package_version", "render_build_file_content")
+load(":repository_utils.bzl", "cargo_build_file_values", "common_attrs", "inherit_workspace_package_fields", "package_version", "render_build_file_content")
 
 def _cargo_purl(package_name, version, qualifiers = {}):
     purl = "pkg:cargo/{}@{}".format(package_name, version)
@@ -72,6 +72,24 @@ crate_repository = repository_rule(
     } | common_attrs,
 )
 
+def path_dep_workspace(ctx, package_dir):
+    """Finds the Cargo workspace of a path dependency outside the root workspace, as Cargo does.
+
+    Returns the nearest `Cargo.toml` with `[workspace]` at or above package_dir, decoded, and its
+    directory; or `({}, None)`.
+    """
+    path = ctx.path(package_dir)
+    for _ in range(64):
+        cargo_toml = path.get_child("Cargo.toml")
+        if cargo_toml.exists:
+            cargo_toml_json = toml.decode_file(ctx, cargo_toml)
+            if "workspace" in cargo_toml_json:
+                return cargo_toml_json, path
+        if not path.dirname:
+            break
+        path = path.dirname
+    return {}, None
+
 def _local_crate_repository_impl(rctx):
     if rctx.attr.strip_prefix:
         fail("strip_prefix not implemented")
@@ -86,6 +104,9 @@ def _local_crate_repository_impl(rctx):
     patch(rctx)
 
     cargo_toml = toml.decode_file(rctx, "Cargo.toml")
+    workspace_cargo_toml, workspace_dir = path_dep_workspace(rctx, root)
+    if workspace_dir:
+        cargo_toml = inherit_workspace_package_fields(rctx, cargo_toml, workspace_cargo_toml, workspace_dir, rctx.path("."), source_root = str(workspace_dir))
 
     rctx.file("BUILD.bazel", _generate_build_file(rctx, cargo_toml))
 
