@@ -46,6 +46,22 @@ miri_test(
     deps = [":miri_dep"],
 )
 
+rust_library(
+    name = "miri_crate_lib",
+    srcs = ["miri_crate_lib.rs"],
+    crate_name = "miri_crate_lib",
+    edition = "2024",
+    proc_macro_deps = [":miri_proc_macro"],
+    deps = [":miri_leaf"],
+)
+
+miri_test(
+    name = "miri_crate_test",
+    timeout = "long",
+    crate = ":miri_crate_lib",
+    target_compatible_with = NOT_WINDOWS,
+)
+
 rust_proc_macro(
     name = "miri_proc_macro",
     srcs = ["miri_proc_macro.rs"],
