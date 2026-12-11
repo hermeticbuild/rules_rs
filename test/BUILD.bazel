@@ -1,6 +1,6 @@
 load("@bazel_lib//lib:transitions.bzl", "platform_transition_filegroup")
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
-load("@build_script_aliases//:data.bzl", build_script_aliases_dep_data = "DEP_DATA")
+load("@build_script_aliases//test:data.bzl", build_script_aliases_crate_data = "crate_data")
 load("@root_package//root_pkg:data.bzl", root_package_data = "crate_data")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("@rules_rs//rs:rust_binary.bzl", "rust_binary")
@@ -8,19 +8,30 @@ load("@rules_rs//rs:rust_library.bzl", "rust_library")
 load("@rules_rs//rs:rust_test.bzl", "rust_test")
 load("@rules_rust//rust:defs.bzl", "rust_doc_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("@self_dev_dependency//:data.bzl", self_dev_dependency_dep_data = "DEP_DATA")
-load("@self_dev_dependency//:defs.bzl", self_dev_dependency_aliases = "aliases")
-load("@target_workspace_dep_feature//:data.bzl", target_workspace_dep_feature_dep_data = "DEP_DATA")
-load("@workspace_default_features//:data.bzl", workspace_default_features_dep_data = "DEP_DATA")
-load("@workspace_hyphen_dep_aliases//:defs.bzl", workspace_hyphen_dep_aliases_aliases = "aliases")
-load("@workspace_renamed_path_dep_aliases//:defs.bzl", workspace_renamed_path_dep_aliases_aliases = "aliases")
+load("@self_dev_dependency//mycrate:data.bzl", self_dev_dependency_aliases = "aliases", self_dev_dependency_crate_data = "crate_data")
+load("@target_workspace_dep_feature//app:data.bzl", target_workspace_dep_feature_crate_data = "crate_data")
+load("@workspace_default_features//app:data.bzl", workspace_default_features_crate_data = "crate_data")
+load("@workspace_hyphen_dep_aliases//consumer:data.bzl", workspace_hyphen_dep_aliases_aliases = "aliases")
+load("@workspace_renamed_path_dep_aliases//consumer:data.bzl", workspace_renamed_path_dep_aliases_aliases = "aliases")
 load("//:cargo_bin_name_test.bzl", "cargo_bin_name_test")
+load("//:license_metadata_test.bzl", "license_test")
 load("//:rustdoc_musl_unwind_test.bzl", "rustdoc_musl_unwind_link_flags_test")
 load("//:target_triple_constraints_test.bzl", "target_triple_constraints_test")
 load("//:verify_aliases.bzl", "verify_alias", "verify_alias_absent", "verify_crate_feature_absent", "verify_crate_feature_present", "verify_dep_absent", "verify_dep_present", "verify_dev_dep_absent")
 load("//:workspace_lints_test.bzl", "inherited_workspace_lints_test", "opted_out_workspace_lints_test", "package_lints_test")
 
+exports_files(
+    [
+        "license_metadata_test.bzl",
+        "license_metadata_test.py",
+    ],
+    visibility = ["//package_inheritance:__pkg__"],
+)
+
 target_triple_constraints_test()
+
+# Added to itoa's compile_data by a crate.annotation in MODULE.bazel.
+exports_files(["annotation_compile_data.txt"])
 
 build_test(
     name = "library_notice_test",
@@ -259,6 +270,63 @@ genrule(
     }),
 )
 
+[
+    genquery(
+        name = "%s_itoa_annotation_compile_data" % hub,
+        expression = 'attr("compile_data", "annotation_compile_data.txt", deps(%s))' % crate,
+        scope = [crate],
+    )
+    for hub, crate in [
+        ("registry", "@cfg_feature_target_dep//itoa-1.0.15"),
+        ("git", "@git_non_workspace_root//itoa-1.0.18"),
+    ]
+]
+
+[
+    genquery(
+        name = "%s_itoa_annotation_disable_pipelining" % hub,
+        expression = 'attr("disable_pipelining", "1", deps(%s))' % crate,
+        scope = [crate],
+    )
+    for hub, crate in [
+        ("registry", "@cfg_feature_target_dep//itoa-1.0.15"),
+        ("git", "@git_non_workspace_root//itoa-1.0.18"),
+    ]
+]
+
+genquery(
+    name = "proc_macro2_annotation_compile_data",
+    expression = """
+        let targets = deps(@build_script_aliases//proc-macro2-1.0.101) in
+        attr("compile_data", "annotation_compile_data.txt", $targets) union
+        attr("data", "annotation_compile_data.txt", $targets)
+    """,
+    scope = ["@build_script_aliases//proc-macro2-1.0.101"],
+)
+
+genrule(
+    name = "verify_annotation_compile_data_disable_pipelining",
+    srcs = [
+        ":proc_macro2_annotation_compile_data",
+        ":git_itoa_annotation_compile_data",
+        ":git_itoa_annotation_disable_pipelining",
+        ":registry_itoa_annotation_compile_data",
+        ":registry_itoa_annotation_disable_pipelining",
+    ],
+    outs = ["verify_annotation_compile_data_disable_pipelining.txt"],
+    cmd = """
+        for f in $(SRCS); do
+            test "$$(wc -l < "$$f")" -eq 1
+            grep -Eq ':(itoa|proc-macro2)$$' "$$f"
+        done
+        echo ok > $@
+    """,
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)
+
 genrule(
     name = "verify_cfg_feature_target_dep",
     srcs = [":cfg_feature_target_dep_inner_deps"],
@@ -323,39 +391,71 @@ genrule(
 
 verify_alias(
     name = "verify_workspace_hyphen_dep_aliases",
-    aliases = workspace_hyphen_dep_aliases_aliases(package_name = "workspace_hyphen_dep_aliases/consumer"),
+    aliases = workspace_hyphen_dep_aliases_aliases(),
     expected_alias = "dep_crate",
     expected_label = "//workspace_hyphen_dep_aliases/dep-crate",
 )
 
 verify_alias(
     name = "verify_workspace_renamed_path_dep_aliases",
-    aliases = workspace_renamed_path_dep_aliases_aliases(package_name = "workspace_renamed_path_dep_aliases/consumer"),
+    aliases = workspace_renamed_path_dep_aliases_aliases(),
     expected_alias = "renamed_dep",
     expected_label = "//workspace_renamed_path_dep_aliases/dep-crate",
 )
 
+# `itoa_1 = { package = "itoa", version = "1" }` gets its own hub alias, and the
+# un-renamed `itoa = "0.4"` keeps `itoa` even though itoa 1 sorts after it.
+genquery(
+    name = "workspace_renamed_registry_dep_aliases_itoa",
+    expression = "deps(@workspace_renamed_registry_dep_aliases//itoa, 1)",
+    scope = ["@workspace_renamed_registry_dep_aliases//itoa"],
+)
+
+genquery(
+    name = "workspace_renamed_registry_dep_aliases_itoa_1",
+    expression = "deps(@workspace_renamed_registry_dep_aliases//itoa_1, 1)",
+    scope = ["@workspace_renamed_registry_dep_aliases//itoa_1"],
+)
+
+genrule(
+    name = "verify_workspace_renamed_registry_dep_aliases",
+    srcs = [
+        ":workspace_renamed_registry_dep_aliases_itoa",
+        ":workspace_renamed_registry_dep_aliases_itoa_1",
+    ],
+    outs = ["verify_workspace_renamed_registry_dep_aliases.txt"],
+    cmd = """
+        grep -q 'workspace_renamed_registry_dep_aliases//itoa-0.4.8' $(location :workspace_renamed_registry_dep_aliases_itoa)
+        grep -q 'workspace_renamed_registry_dep_aliases//itoa-1.0.19' $(location :workspace_renamed_registry_dep_aliases_itoa_1)
+        echo ok > $@
+    """,
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)
+
 verify_alias_absent(
     name = "verify_self_dev_dependency_no_self_alias",
-    aliases = self_dev_dependency_aliases(package_name = "self_dev_dependency/mycrate"),
+    aliases = self_dev_dependency_aliases(),
     unexpected_label = "//self_dev_dependency/mycrate",
 )
 
 verify_dev_dep_absent(
     name = "verify_self_dev_dependency_no_self_dev_dep",
-    dep_data = self_dev_dependency_dep_data["self_dev_dependency/mycrate"],
+    dep_data = self_dev_dependency_crate_data(),
     unexpected = "//self_dev_dependency/mycrate",
 )
 
 verify_crate_feature_present(
     name = "verify_self_dev_dependency_feature_present",
-    dep_data = self_dev_dependency_dep_data["self_dev_dependency/mycrate"],
+    dep_data = self_dev_dependency_crate_data(),
     expected = "test-utils",
 )
 
 verify_dep_present(
     name = "verify_single_crate_dep_data_key",
-    dep_data = build_script_aliases_dep_data["build_script_aliases"],
+    dep_data = build_script_aliases_crate_data(),
     expected = "@build_script_aliases//wasmtime-internal-jit-debug-37.0.0",
 )
 
@@ -375,31 +475,31 @@ genrule(
 
 verify_dep_absent(
     name = "verify_target_workspace_dep_feature_dep_absent",
-    dep_data = target_workspace_dep_feature_dep_data["target_workspace_dep_feature/app"],
+    dep_data = target_workspace_dep_feature_crate_data(),
     unexpected = "@target_workspace_dep_feature//cfg-if-1.0.0",
 )
 
 verify_crate_feature_absent(
     name = "verify_target_workspace_dep_feature_feature_absent",
-    dep_data = target_workspace_dep_feature_dep_data["target_workspace_dep_feature/app"],
+    dep_data = target_workspace_dep_feature_crate_data(),
     unexpected = "force-cfg",
 )
 
 verify_dep_present(
     name = "verify_workspace_default_features_dep_present",
-    dep_data = workspace_default_features_dep_data["workspace_default_features/app"],
+    dep_data = workspace_default_features_crate_data(),
     expected = "@workspace_default_features//itoa-1.0.17",
 )
 
 verify_crate_feature_present(
     name = "verify_workspace_default_features_default_present",
-    dep_data = workspace_default_features_dep_data["workspace_default_features/app"],
+    dep_data = workspace_default_features_crate_data(),
     expected = "default",
 )
 
 verify_crate_feature_present(
     name = "verify_workspace_default_features_subfeature_present",
-    dep_data = workspace_default_features_dep_data["workspace_default_features/app"],
+    dep_data = workspace_default_features_crate_data(),
     expected = "with_itoa",
 )
 
@@ -467,6 +567,7 @@ filegroup(
     ] + select({
         "@platforms//os:windows": [],
         "//conditions:default": [
+            ":verify_annotation_compile_data_disable_pipelining",
             ":verify_annotation_platform_controls",
             ":verify_annotation_tags",
             ":verify_cfg_feature_target_dep",
@@ -474,6 +575,7 @@ filegroup(
             ":verify_rust_analyzer_toolchain",
             ":verify_vendored_workspace_dep",
             ":verify_workspace_member_annotation_features",
+            ":verify_workspace_renamed_registry_dep_aliases",
         ],
     }),
 )
@@ -536,4 +638,42 @@ platform(
         "container-image": "docker://ubuntu:22.04",
         "OSFamily": "Linux",
     },
+)
+
+# Exercise actual crate loading and collection from generated target entry points.
+license_test(
+    name = "local_license_metadata_test",
+    expression = "MIT OR Apache-2.0",
+    original = "//vendored_crate_override:vendor/itoa/LICENSE-APACHE",
+    purl = "pkg:cargo/itoa@1.0.11",
+    target = "@workspace_path_dependency//itoa",
+)
+
+license_test(
+    name = "vendored_license_metadata_test",
+    expression = "MIT OR Apache-2.0",
+    original = "//vendored_crate_override:vendor/itoa/LICENSE-APACHE",
+    purl = "pkg:cargo/itoa@1.0.11",
+    target = "@vendored_crate_override//itoa",
+)
+
+license_test(
+    name = "file_only_license_metadata_test",
+    expression = "NOASSERTION",
+    original = "//vendored_workspace_dep:vendor/LICENSE-APACHE",
+    purl = "pkg:cargo/itoa@1.0.11",
+    target = "@vendored_workspace_dep//itoa",
+)
+
+license_test(
+    name = "absent_license_metadata_test",
+    purl = "pkg:cargo/vendored-dependency@0.1.0",
+    target = "@external_path_dependency//vendored-dependency",
+)
+
+license_test(
+    name = "binary_license_metadata_test",
+    expression = "CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception",
+    purl = "pkg:cargo/b3sum@1.8.5",
+    target = "@binary_only//b3sum__b3sum",
 )

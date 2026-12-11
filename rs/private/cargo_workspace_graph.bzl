@@ -187,9 +187,16 @@ def cargo_toml_dependencies(cargo_toml_json, workspace_cargo_toml_json = None):
     return dependencies
 
 def cargo_toml_fact(cargo_toml_json, workspace_cargo_toml_json = None, strip_prefix = ""):
+    dependencies = cargo_toml_dependencies(cargo_toml_json, workspace_cargo_toml_json)
+    features = dict(cargo_toml_json.get("features", {}))
+    explicit = set([value for values in features.values() for value in values if value.startswith("dep:")])
+    for dependency in dependencies:
+        name = dependency["name"]
+        if dependency.get("optional") and "dep:" + name not in explicit:
+            features.setdefault(name, ["dep:" + name])
     return dict(
-        features = cargo_toml_json.get("features", {}),
-        dependencies = cargo_toml_dependencies(cargo_toml_json, workspace_cargo_toml_json),
+        features = features,
+        dependencies = dependencies,
         strip_prefix = strip_prefix,
     )
 
@@ -234,7 +241,12 @@ def select_dependency_version(dep, versions_by_name):
     req = dep.get("req")
     return select_matching_version(req, versions) if versions and req else None
 
-def _relative_to_workspace(path, workspace_root):
+def relative_to_workspace(path, workspace_root):
+    """Return path relative to workspace_root, using "." for the root itself.
+
+    For example, relative_to_workspace("/repo/docs/README.md", "/repo/crates/foo")
+    returns "../../docs/README.md". A relative input is resolved from workspace_root.
+    """
     normalized_root = normalize_path(workspace_root)
     normalized_path = normalize_path(path)
 
@@ -263,7 +275,7 @@ def _cargo_metadata_dep_paths_by_name(packages, workspace_root):
             if not dep_path:
                 continue
 
-            package_dirs[dep["name"]] = _relative_to_workspace(dep_path, workspace_root)
+            package_dirs[dep["name"]] = relative_to_workspace(dep_path, workspace_root)
 
     return package_dirs
 
@@ -303,6 +315,7 @@ def split_lockfile_packages(hub_name, cargo_metadata, workspace_cargo_toml, all_
     workspace_member_keys = _workspace_member_keys(cargo_metadata)
     dep_paths_by_name = _cargo_metadata_dep_paths_by_name(cargo_metadata["packages"], repo_root)
     patch_paths_by_name = _cargo_toml_patch_paths_by_name(workspace_cargo_toml, repo_root, workspace_package_dir)
+    manifest_paths = [member["manifest_path"] for member in cargo_metadata["packages"]]
     workspace_members = []
     packages = []
 
@@ -328,9 +341,12 @@ def split_lockfile_packages(hub_name, cargo_metadata, workspace_cargo_toml, all_
 
         pkg["source"] = "path+" + hub_name + "/" + rel_path
         pkg["local_path"] = local_path
+        pkg["manifest_path"] = paths.join(local_path, "Cargo.toml")
+        manifest_paths.append(pkg["manifest_path"])
         packages.append(pkg)
 
     return struct(
+        manifest_paths = manifest_paths,
         packages = packages,
         workspace_members = workspace_members,
     )
@@ -359,19 +375,6 @@ def resolve_package_facts(packages, facts_by_fq_crate, *, dep_converter = None, 
     return struct(
         feature_resolutions_by_fq_crate = feature_resolutions_by_fq_crate,
         versions_by_name = versions_by_name,
-    )
-
-def resolve_cargo_metadata_packages(packages, cargo_metadata, skip_internal_rustc_placeholder_crates = True):
-    metadata_by_fq_crate = {
-        fq_crate(package["name"], package["version"]): package
-        for package in cargo_metadata["packages"]
-    }
-
-    return resolve_package_facts(
-        packages,
-        metadata_by_fq_crate,
-        dep_converter = cargo_metadata_dep_to_dep_dict,
-        skip_internal_rustc_placeholder_crates = skip_internal_rustc_placeholder_crates,
     )
 
 def _resolve_possible_deps(
@@ -468,6 +471,8 @@ def resolve_cargo_workspace_members(
 
     workspace_versions = {p["name"]: locked_dependency_versions(p, resolver_versions_by_name) for p in workspace_members}
     default_workspace_dep_by_name = {}
+    renamed_default_workspace_dep_by_name = {}
+    workspace_dep_by_rename = {}
     workspace_dep_labels_by_triple = {triple: set() for triple in platform_triples}
 
     for package in cargo_metadata["packages"]:
@@ -509,11 +514,26 @@ def resolve_cargo_workspace_members(
 
             match = _match_target(dep.get("target"), platforms)
             resolution.feature_seeds.append((features, match.mask))
-            if materialize_workspace_members or not is_first_party_dep:
-                dep["bazel_target"] = "%s%s" % (dep_label_prefix, dep_fq)
+            rename = dep.get("rename")
+            if is_first_party_dep and not materialize_workspace_members:
+                # This member binds the name to a target outside the hub.
+                workspace_dep_by_rename[rename or dep_name] = None
+                continue
+
+            dep["bazel_target"] = dep_label_prefix + dep_fq
+            for triple in match.matches:
+                workspace_dep_labels_by_triple[triple].add(dep["bazel_target"])
+
+            if rename and rename != dep_name:
+                # Cargo names are local to a member. Publish a shortcut only if all uses agree.
+                if workspace_dep_by_rename.setdefault(rename, dep_fq) != dep_fq:
+                    workspace_dep_by_rename[rename] = None
+                renamed_default_workspace_dep_by_name[dep_name] = max(renamed_default_workspace_dep_by_name.get(dep_name, ""), dep_fq)
+            else:
                 default_workspace_dep_by_name[dep_name] = max(default_workspace_dep_by_name.get(dep_name, ""), dep_fq)
-                for triple in match.matches:
-                    workspace_dep_labels_by_triple[triple].add(dep_label_prefix + dep_name)
+
+    for dep_name, dep_fq in renamed_default_workspace_dep_by_name.items():
+        default_workspace_dep_by_name.setdefault(dep_name, dep_fq)
 
     for crate, annotation_versions in annotations.items():
         for version_key, annotation in annotation_versions.items():
@@ -551,6 +571,7 @@ def resolve_cargo_workspace_members(
     return struct(
         workspace_dep_labels_by_triple = workspace_dep_labels_by_triple,
         default_workspace_dep_by_name = default_workspace_dep_by_name,
+        workspace_dep_by_rename = workspace_dep_by_rename,
     )
 
 def workspace_dep_data(

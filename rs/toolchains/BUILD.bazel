@@ -63,6 +63,7 @@ bzl_library(
         "//rs/private:rust_repository_utils",
         "@rules_rust//rust:bzl_lib",
         "@rules_rust//rust/platform:bzl_lib",
+        "@rust_toolchain_labels//:defs.bzl",
     ],
 )
 
@@ -74,6 +75,7 @@ bzl_library(
         "//rs/platforms:triples",
         "@rules_rust//rust:bzl_lib",
         "@rules_rust//rust/platform:bzl_lib",
+        "@rust_toolchain_labels//:defs.bzl",
     ],
 )
 

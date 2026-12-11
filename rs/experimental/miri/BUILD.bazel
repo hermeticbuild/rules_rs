@@ -18,7 +18,6 @@ bzl_library(
     visibility = ["//visibility:public"],
     deps = [
         "//rs/experimental/miri/private:compile",
-        "//rs/experimental/miri/private:providers",
         "//rs/experimental/miri/private:toolchain",
         "@hermetic_launcher//launcher:lib_bzl",
     ],

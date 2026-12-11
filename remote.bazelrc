@@ -1,0 +1,31 @@
+# Enable remote caching of reproducible external repositories.
+startup --experimental_remote_repo_contents_cache
+
+common:remote --remote_cache=grpcs://remote.buildbuddy.io
+common:remote --remote_download_minimal
+common:remote --bes_backend=grpcs://remote.buildbuddy.io
+common:remote --bes_results_url=https://app.buildbuddy.io/invocation/
+
+# Try the original download path if the remote downloader is unavailable.
+common:remote --experimental_remote_downloader=grpcs://remote.buildbuddy.io
+common:remote --experimental_remote_downloader_local_fallback
+
+# Keep remote connections alive and reduce cache transfer volume.
+common:remote --grpc_keepalive_time=10s
+common:remote --experimental_remote_execution_keepalive
+common:remote --remote_timeout=30
+common:remote --remote_cache_compression
+common:remote --experimental_remote_cache_chunking
+
+# Record remote calls, execution metadata, and fine-grained profile events.
+common:remote --remote_grpc_log=bazel-remote-grpc.log
+common:remote --execution_log_compact_file=execution_log.binpb.zst
+common:remote --noslim_profile
+common:remote --experimental_profile_include_target_label
+common:remote --experimental_profile_include_primary_output
+
+common --test_output=errors
+
+# hermeticbuild/hermetic-llvm already publishes this key for fork CI.
+common:ci --config=remote
+common:ci --remote_header=x-buildbuddy-api-key=4jtaxdhxtyu4ylxdEwI7

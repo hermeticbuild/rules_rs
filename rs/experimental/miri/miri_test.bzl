@@ -1,8 +1,7 @@
 """Miri test rule."""
 
 load("@hermetic_launcher//launcher:lib.bzl", "launcher")
-load("//rs/experimental/miri/private:compile.bzl", "alias_for_dep", "miri_compile_aspect", "miri_extern_arg", "miri_process_wrapper_args", "miri_transitive_outputs")
-load("//rs/experimental/miri/private:providers.bzl", "MiriCrateInfo")
+load("//rs/experimental/miri/private:compile.bzl", "add_miri_dependency_args", "miri_compile_aspect", "miri_direct_deps", "miri_process_wrapper_args", "miri_transitive_outputs")
 load("//rs/experimental/miri/private:toolchain.bzl", "MIRI_TOOLCHAIN_TYPE")
 
 def _default_crate_name(label):
@@ -24,28 +23,10 @@ def _crate_root(ctx):
 def _extern_arg(dep):
     return ["--extern", "{}={}".format(dep.name, dep.output.short_path)]
 
-def _dirname(file):
-    return file.dirname
-
 def _short_path_dirname(file):
     path = file.short_path
     idx = path.rfind("/")
     return path[:idx] if idx != -1 else "."
-
-def _direct_deps(ctx):
-    direct_deps = []
-    for dep in ctx.attr.deps:
-        if MiriCrateInfo not in dep:
-            continue
-        miri_dep = dep[MiriCrateInfo]
-        compiled_crate = miri_dep.target
-        direct_deps.append(struct(
-            name = alias_for_dep(ctx.attr.aliases, dep, miri_dep.crate_info),
-            output = compiled_crate.output,
-            transitive_inputs = compiled_crate.transitive_inputs,
-            transitive_outputs = compiled_crate.transitive_outputs,
-        ))
-    return direct_deps
 
 def _declare_test_executable(ctx):
     name = ctx.label.name
@@ -53,10 +34,8 @@ def _declare_test_executable(ctx):
         name += ".exe"
     return ctx.actions.declare_file(name)
 
-def _miri_compile_args(ctx, toolchain, crate_root, crate_name, direct_deps):
-    args = ctx.actions.args()
-    args.add(crate_root)
-    args.add_all([
+def _test_crate_args(ctx, toolchain, crate_name):
+    return [
         "--crate-name",
         crate_name,
         "--crate-type",
@@ -67,21 +46,16 @@ def _miri_compile_args(ctx, toolchain, crate_root, crate_name, direct_deps):
         "--target",
         toolchain.target_triple,
         "--cfg=miri",
-    ])
+    ]
+
+def _emit_miri_check_action(ctx, toolchain, crate_root, crate_args, direct_deps):
+    output = ctx.actions.declare_file(ctx.label.name + ".miri_check.rmeta")
+    args = ctx.actions.args()
+    args.add(crate_root)
+    args.add_all(crate_args)
     args.add_all([toolchain.miri_sysroot], format_each = "--sysroot=%s", expand_directories = False)
     args.add_all(ctx.attr.rustc_flags)
-    args.add_all(direct_deps, map_each = miri_extern_arg)
-    args.add_all(
-        miri_transitive_outputs(direct_deps),
-        map_each = _dirname,
-        format_each = "-Ldependency=%s",
-        uniquify = True,
-    )
-    return args
-
-def _emit_miri_check_action(ctx, toolchain, crate_root, crate_name, direct_deps):
-    output = ctx.actions.declare_file(ctx.label.name + ".miri_check.rmeta")
-    args = _miri_compile_args(ctx, toolchain, crate_root, crate_name, direct_deps)
+    add_miri_dependency_args(args, direct_deps)
     args.add(output, format = "--emit=metadata=%s")
 
     ctx.actions.run(
@@ -113,7 +87,7 @@ def _miri_runfiles(ctx, toolchain, crate_root, args_file, check_output, direct_d
         [data[DefaultInfo].default_runfiles for data in ctx.attr.data if DefaultInfo in data],
     )
 
-def _write_runner_args(ctx, toolchain, crate_root, crate_name, direct_deps):
+def _write_runner_args(ctx, toolchain, crate_root, crate_args, direct_deps):
     args_file = ctx.actions.declare_file(ctx.label.name + ".miri_runner_args")
     args = ctx.actions.args()
     args.set_param_file_format("multiline")
@@ -122,17 +96,8 @@ def _write_runner_args(ctx, toolchain, crate_root, crate_name, direct_deps):
         "--sysroot",
         toolchain.miri_sysroot.short_path,
         crate_root.short_path,
-        "--crate-name",
-        crate_name,
-        "--crate-type",
-        "bin",
-        "--edition",
-        ctx.attr.edition,
-        "--test",
-        "--target",
-        toolchain.target_triple,
-        "--cfg=miri",
     ])
+    args.add_all(crate_args)
     args.add_all(direct_deps, map_each = _extern_arg)
     args.add_all(
         miri_transitive_outputs(direct_deps),
@@ -156,9 +121,10 @@ def _miri_test_impl(ctx):
     toolchain = ctx.toolchains[MIRI_TOOLCHAIN_TYPE]
     crate_root = _crate_root(ctx)
     crate_name = ctx.attr.crate_name or _default_crate_name(ctx.label)
-    direct_deps = _direct_deps(ctx)
-    check_output = _emit_miri_check_action(ctx, toolchain, crate_root, crate_name, direct_deps)
-    args_file = _write_runner_args(ctx, toolchain, crate_root, crate_name, direct_deps)
+    crate_args = _test_crate_args(ctx, toolchain, crate_name)
+    direct_deps = miri_direct_deps(ctx.attr.deps, ctx.attr.aliases)
+    check_output = _emit_miri_check_action(ctx, toolchain, crate_root, crate_args, direct_deps)
+    args_file = _write_runner_args(ctx, toolchain, crate_root, crate_args, direct_deps)
 
     executable = _declare_test_executable(ctx)
     embedded_args, transformed_args = _launcher_args(ctx, args_file)

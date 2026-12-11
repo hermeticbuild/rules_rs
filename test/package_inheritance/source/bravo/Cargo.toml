@@ -1,0 +1,8 @@
+[workspace]
+members = ["../bravo-member"]
+resolver = "2"
+
+[workspace.package]
+description = "Bravo workspace"
+license-file = "legal/LICENSE"
+readme = "missing.md"

@@ -9,6 +9,7 @@ load(":cargo_manifest_test.bzl", "cargo_manifest_tests")
 load(":cargo_toml_utils_test.bzl", "cargo_toml_utils_tests")
 load(":cargo_workspace_graph_test.bzl", "cargo_workspace_graph_tests")
 load(":cfg_parser_test.bzl", "cfg_parser_tests")
+load(":downloader_test.bzl", "downloader_tests")
 load(":lint_flags_test.bzl", "lint_flags_tests")
 load(":registry_utils_test.bzl", "registry_utils_tests")
 load(":rust_repository_utils_test.bzl", "rust_repository_utils_tests")
@@ -32,6 +33,8 @@ rust_stdlib_filegroup(
     srcs = [],
     visibility = ["//visibility:public"],
 )
+
+downloader_tests()
 
 all_crate_deps_tests()
 
@@ -207,14 +210,16 @@ bzl_library(
     visibility = ["//rs:__subpackages__"],
     deps = [
         ":cargo_toml_utils",
+        ":cargo_workspace_graph",
         ":select_utils",
         ":semver",
+        "@bazel_skylib//lib:paths",
     ],
 )
 
 bzl_library(
     name = "toml2json",
-    srcs = ["toml2json.bzl"],
+    srcs = ["@toml2json//toml:defs.bzl"],
     visibility = ["//rs:__subpackages__"],
     deps = ["@platforms//host:constraints_lib"],
 )
@@ -255,40 +260,28 @@ bzl_library(
     name = "clippy_repository",
     srcs = ["clippy_repository.bzl"],
     visibility = ["//rs:__subpackages__"],
-    deps = [
-        "//rs/private:rust_repository_utils",
-        "@rules_rust//rust/platform:bzl_lib",
-    ],
+    deps = [":rust_repository_utils"],
 )
 
 bzl_library(
     name = "rustfmt_repository",
     srcs = ["rustfmt_repository.bzl"],
     visibility = ["//rs:__subpackages__"],
-    deps = [
-        "//rs/private:rust_repository_utils",
-        "@rules_rust//rust/platform:bzl_lib",
-    ],
+    deps = [":rust_repository_utils"],
 )
 
 bzl_library(
     name = "rust_analyzer_repository",
     srcs = ["rust_analyzer_repository.bzl"],
     visibility = ["//rs:__subpackages__"],
-    deps = [
-        "//rs/private:rust_repository_utils",
-        "@rules_rust//rust/platform:bzl_lib",
-    ],
+    deps = [":rust_repository_utils"],
 )
 
 bzl_library(
     name = "rust_src_repository",
     srcs = ["rust_src_repository.bzl"],
     visibility = ["//rs:__subpackages__"],
-    deps = [
-        ":rust_repository_utils",
-        "@bazel_tools//tools/build_defs/repo:utils.bzl",
-    ],
+    deps = [":rust_repository_utils"],
 )
 
 bzl_library(
@@ -302,7 +295,6 @@ bzl_library(
         ":toml2json",
         "//rs/platforms:triples",
         "@bazel_skylib//lib:paths",
-        "@bazel_tools//tools/build_defs/repo:utils.bzl",
     ],
 )
 
@@ -443,6 +435,15 @@ bzl_library(
     srcs = ["cargo_manifest_test.bzl"],
     deps = [
         ":repository_utils",
+        "@bazel_skylib//lib:unittest",
+    ],
+)
+
+bzl_library(
+    name = "downloader_test",
+    srcs = ["downloader_test.bzl"],
+    deps = [
+        ":downloader",
         "@bazel_skylib//lib:unittest",
     ],
 )

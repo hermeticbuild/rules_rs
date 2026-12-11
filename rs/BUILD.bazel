@@ -78,6 +78,7 @@ bzl_library(
         "//rs/private:repository_utils",
         "//rs/private:toml2json",
         "//rs/private:visibility",
+        "@bazel_features//:features",
         "@bazel_skylib//lib:paths",
         "@host_cargo//:defs.bzl",
     ],

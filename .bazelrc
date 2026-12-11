@@ -1,3 +1,8 @@
+import %workspace%/remote.bazelrc
+
+# Try alternate mirrors for GNU source archives.
+common --downloader_config=downloader.cfg
+
 # Don’t want to push a rules author to update their deps if not needed.
 # https://bazel.build/reference/command-line-reference#flag--check_direct_dependencies
 # https://bazelbuild.slack.com/archives/C014RARENH0/p1691158021917459?thread_ts=1691156601.420349&cid=C014RARENH0
@@ -11,6 +16,4 @@ common --disk_cache=~/bazel_cache
 
 common --enable_platform_specific_config
 
-common --remote_cache=grpcs://remote.buildbuddy.io
-common --experimental_remote_downloader=grpcs://remote.buildbuddy.io
 common:remote --jobs=800
