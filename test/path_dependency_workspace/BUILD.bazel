@@ -1,0 +1,8 @@
+load("@rules_rs//rs:rust_test.bzl", "rust_test")
+
+rust_test(
+    name = "path_dependency_workspace_test",
+    srcs = ["app/src/lib.rs"],
+    edition = "2024",
+    deps = ["@path_dependency_workspace//member"],
+)
