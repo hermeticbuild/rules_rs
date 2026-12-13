@@ -31,9 +31,9 @@ def _rules_rust_impl(mctx):
 
     http_archive(
         name = "rules_rust",
-        integrity = "sha256-LSCwUGyBnSpPYI6SoyEYqxWrntK25h6K0gPXfoS0Kyo=",
-        strip_prefix = "rules_rust-26b4d6a3c4e8cb8687a6317a5848f3d7ca81f91e",
-        url = "https://github.com/hermeticbuild/rules_rust/archive/26b4d6a3c4e8cb8687a6317a5848f3d7ca81f91e.tar.gz",
+        integrity = "sha256-6Eu/NSIUmSygW2voS8qPxnHoRPoGs+eJFtGVzdOaH00=",
+        strip_prefix = "rules_rust-2ea8d0ade7437669b56f41d407a8598669447ffe",
+        url = "https://github.com/hermeticbuild/rules_rust/releases/download/source-2ea8d0ade7437669b56f41d407a8598669447ffe/rules_rust-2ea8d0ade7437669b56f41d407a8598669447ffe.tar.gz",
         patches = patches,
         patch_strip = strip,
     )
