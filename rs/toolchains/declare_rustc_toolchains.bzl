@@ -282,12 +282,7 @@ def declare_rustc_toolchains(
             rust_toolchain(
                 name = toolchain_name,
                 bootstrapping = bootstrapping,
-                dsymutil = dsymutil if (
-                    target_kind == "non_bpf" and
-                    not bootstrapping and
-                    exec_triple.system in ("linux", "macos") and
-                    exec_triple.arch in ("aarch64", "x86_64")
-                ) else None,
+                dsymutil = dsymutil if target_kind == "non_bpf" and not bootstrapping else None,
                 process_wrapper = "@rules_rust//util/process_wrapper" + (":bootstrap_process_wrapper" if bootstrapping else ""),
                 rust_std = rust_std_label if bootstrapping else toolchain_rust_std,
                 **(rust_toolchain_kwargs | overrides)
