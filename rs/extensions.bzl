@@ -19,7 +19,7 @@ load(
     _manifest_package_dir = "manifest_package_dir",
     _normalize_path = "normalize_path",
 )
-load("//rs/private:crate_repository.bzl", "crate_repository", "local_crate_repository")
+load("//rs/private:crate_repository.bzl", "crate_repository", "local_crate_repository", "path_dep_workspace")
 load("//rs/private:downloader.bzl", "download_metadata_for_git_crates", "new_downloader_state", "parse_git_url", "start_crate_downloads", "start_github_download", _read_member_manifest = "read_member_manifest")
 load("//rs/private:git_cargo_workspace_repository.bzl", "git_cargo_workspace_repository")
 load("//rs/private:git_crate_metadata_repository.bzl", "git_crate_metadata_repository")
@@ -266,7 +266,8 @@ def _generate_hub_and_spokes(mctx, hub, platforms, cargo_path, suggested_annotat
         version = package["version"]
         git_source = package.get("git_source")
         if package["source"].startswith("path+"):
-            fact = cargo_toml_fact(toml.decode_file(mctx, package["manifest_path"]))
+            workspace_cargo_toml, _ = path_dep_workspace(mctx, mctx.path(package["manifest_path"]).dirname)
+            fact = cargo_toml_fact(toml.decode_file(mctx, package["manifest_path"]), workspace_cargo_toml)
         else:
             key = package["fact_key"]
             encoded_fact = existing_facts.get(key)
