@@ -13,6 +13,7 @@ load("@target_workspace_dep_feature//app:data.bzl", target_workspace_dep_feature
 load("@workspace_default_features//app:data.bzl", workspace_default_features_crate_data = "crate_data")
 load("@workspace_hyphen_dep_aliases//consumer:data.bzl", workspace_hyphen_dep_aliases_aliases = "aliases")
 load("@workspace_renamed_path_dep_aliases//consumer:data.bzl", workspace_renamed_path_dep_aliases_aliases = "aliases")
+load("@workspace_renamed_registry_dep_aliases//test:data.bzl", registry_deps = "all_crate_deps")
 load("//:cargo_bin_name_test.bzl", "cargo_bin_name_test")
 load("//:license_metadata_test.bzl", "license_test")
 load("//:rustdoc_musl_unwind_test.bzl", "rustdoc_musl_unwind_link_flags_test")
@@ -403,6 +404,14 @@ verify_alias(
     expected_label = "//workspace_renamed_path_dep_aliases/dep-crate",
 )
 
+# Compile both versions using the names declared in Cargo.toml, without aliases().
+rust_library(
+    name = "renamed_registry_deps",
+    srcs = ["workspace_renamed_registry_dep_aliases/src/lib.rs"],
+    edition = "2024",
+    deps = registry_deps(),
+)
+
 # `itoa_1 = { package = "itoa", version = "1" }` gets its own hub alias, and the
 # un-renamed `itoa = "0.4"` keeps `itoa` even though itoa 1 sorts after it.
 genquery(
@@ -542,6 +551,7 @@ filegroup(
     testonly = True,
     srcs = ["@%s//:_workspace_deps" % test for test in TESTS] + [
         ":aws_lc_openssl",
+        ":renamed_registry_deps",
         ":rust_binary",
         ":tracy_client_sys_test",
         ":verify_self_dev_dependency_feature_present",
