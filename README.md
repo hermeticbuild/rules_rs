@@ -244,9 +244,12 @@ you have migrated the root aliases in your build.
 For `itoa = "0.4"` and `itoa_1 = { package = "itoa", version = "1" }`,
 `@crates//itoa` selects 0.4 and `@crates//itoa_1` selects 1.x. A renamed
 external dependency gets a shortcut when all uses agree on one target and
-the name is available, including on case-insensitive filesystems. When
-members use the same name differently, each can use its own `all_crate_deps()`
-and `aliases()` to get its declared version.
+the name is available, including on case-insensitive filesystems.
+
+For registry and Git dependencies, `deps = all_crate_deps()` passes each
+member's Cargo names to Rust even when no shared shortcut is available.
+In the example above, Rust code can use both `itoa` and `itoa_1`. Keep
+`aliases = aliases()` for renamed workspace path dependencies.
 
 ### Cargo lint configuration
 

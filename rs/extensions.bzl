@@ -589,6 +589,7 @@ filegroup(
         for platform in resolved_platforms
     } | {"//conditions:default": ["@platforms//:incompatible"]})
 
+    renamed_crates = {}
     dep_data = workspace_dep_data(
         cargo_metadata = cargo_metadata,
         feature_resolutions_by_fq_crate = resolved_facts.feature_resolutions_by_fq_crate,
@@ -597,7 +598,21 @@ filegroup(
         workspace_package = workspace_package,
         use_legacy_rules_rust_platforms = use_legacy_rules_rust_platforms,
         lint_configs = lint_configs,
+        renamed_crates = renamed_crates,
     )
+    for label, renames in renamed_crates.items():
+        fq = label.removeprefix("@%s//" % hub_name)
+        build_file = fq + "/BUILD.bazel"
+        files[build_file] = 'load("@rules_rs//rs/private:renamed_crate.bzl", "renamed_crate")\n' + files[build_file]
+        for target_name, crate_name in sorted(renames.items()):
+            files[build_file] += """
+renamed_crate(
+    name = %r,
+    actual = %r,
+    crate_name = %r,
+    visibility = %r,
+)""" % (target_name, ":" + fq, crate_name, package_by_fq[fq]["visibility"])
+
     _write_package_data(files, dep_data, sorted(resolved_platforms), hub_name)
     if not cfg.incompatible_no_root_crate_data:
         files["data.bzl"] = render_dep_data(dep_data)

@@ -582,7 +582,8 @@ def workspace_dep_data(
         repo_root,
         workspace_package,
         use_legacy_rules_rust_platforms,
-        lint_configs = {}):
+        lint_configs = {},
+        renamed_crates = None):
     platform_triples = platforms.bits.keys()
     dep_data = {}
     for package in cargo_metadata["packages"]:
@@ -628,7 +629,13 @@ def workspace_dep_data(
             rename = dep.get("rename")
             dep_name = rename or dep["name"]
             if rename or dep_path:
-                aliases[bazel_target] = dep_name.replace("-", "_")
+                crate_name = dep_name.replace("-", "_")
+                aliases[bazel_target] = crate_name
+                if rename and not dep_path and renamed_crates != None:
+                    # Each member can use a different name for the same locked version.
+                    target_name = "_as_" + crate_name
+                    renamed_crates.setdefault(bazel_target, {})[target_name] = crate_name
+                    bazel_target += ":" + target_name
 
             match = _match_target(dep.get("target"), platforms).matches
 
