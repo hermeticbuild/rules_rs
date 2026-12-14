@@ -94,6 +94,9 @@ _TOOLCHAIN_TAG = tag_class(
         "extra_exec_rustc_flags": attr.string_list_dict(
             doc = "Additional rustc flags by exec triple.",
         ),
+        "target_settings": attr.label_list(
+            doc = "Additional `target_settings` for every toolchain in the repo, for example a `config_setting` that gates them behind a flag.",
+        ),
     },
 )
 
@@ -182,6 +185,7 @@ def _toolchains_impl(mctx):
             edition = _DEFAULT_EDITION,
             extra_rustc_flags = {},
             extra_exec_rustc_flags = {},
+            target_settings = [],
         )
     version_tags = repo_configs.values()
 
@@ -451,6 +455,7 @@ def _toolchains_impl(mctx):
             edition = tag.edition,
             extra_rustc_flags = tag.extra_rustc_flags,
             extra_exec_rustc_flags = tag.extra_exec_rustc_flags,
+            target_settings = tag.target_settings,
             target_triples = stdlib_targets_by_version[tag.version] + SUPPORTED_TIER_3_TRIPLES,
         )
 

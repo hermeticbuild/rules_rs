@@ -84,10 +84,16 @@ before comparison. Stable versions are compared numerically; dated beta or
 nightly versions are compared by date within the same channel.
 
 Dependencies that mix stable, beta, or nightly versions, or specify different
-`extra_rustc_flags` or `extra_exec_rustc_flags`, must use different toolchain repo
-names or be overridden by a root-module declaration. Conflicting declarations
-within the root module are errors. Without a root override, any declaration with
-`use_rust_redist = False` disables redistribution for the selected versions.
+`extra_rustc_flags`, `extra_exec_rustc_flags`, or `target_settings`, must use
+different toolchain repo names or be overridden by a root-module declaration.
+Conflicting declarations within the root module are errors. Without a root
+override, any declaration with `use_rust_redist = False` disables redistribution
+for the selected versions.
+
+`target_settings` adds the given `config_setting` labels to every toolchain in
+the repo, so the toolchains only match when those settings do. Because
+`rules_rs` registers `default_rust_toolchains` for every module, a dependency
+that gates its toolchains should use its own repo name.
 
 ### Rust toolchain archives
 
