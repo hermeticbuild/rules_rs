@@ -411,6 +411,11 @@ def _resolve_possible_deps(
             if info.feature_cfg:
                 dep["feature_cfg"] = info.feature_cfg
 
+def _fail_lockfile_out_of_sync(reason):
+    fail(("ERROR: Cargo.lock out of sync: %s.\n\n" +
+          "If this is incorrect, please set `validate_lockfile = False` in `crate.from_cargo`\n" +
+          "and file a bug at https://github.com/hermeticbuild/rules_rs/issues/new") % reason)
+
 def resolve_cargo_workspace_members(
         ctx,
         *,
@@ -488,6 +493,15 @@ def resolve_cargo_workspace_members(
             dep_package = _dep_package_name(dep)
             locked_version = select_dependency_version(dep, locked)
             if not locked_version:
+                # Without a Cargo.lock entry the dependency would be dropped from the member.
+                if validate_lockfile:
+                    locked_versions = locked.get(dep_package)
+                    _fail_lockfile_out_of_sync("%s requires %s %s but Cargo.lock %s" % (
+                        package["name"],
+                        dep_package,
+                        dep["req"],
+                        "has " + ", ".join(locked_versions) if locked_versions else "does not list it",
+                    ))
                 continue
             dep_fq = fq_crate(dep_package, locked_version)
             is_first_party_dep = not source and (dep_package, locked_version) in workspace_member_keys
@@ -495,9 +509,7 @@ def resolve_cargo_workspace_members(
             if validate_lockfile and source and source.startswith("registry+"):
                 req = dep["req"]
                 if req and not select_matching_version(req, [locked_version]):
-                    fail(("ERROR: Cargo.lock out of sync: %s requires %s %s but Cargo.lock has %s.\n\n" +
-                          "If this is incorrect, please set `validate_lockfile = False` in `crate.from_cargo`\n" +
-                          "and file a bug at https://github.com/hermeticbuild/rules_rs/issues/new") % (
+                    _fail_lockfile_out_of_sync("%s requires %s %s but Cargo.lock has %s" % (
                         package["name"],
                         dep_package,
                         req,

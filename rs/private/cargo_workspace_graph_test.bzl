@@ -1,4 +1,4 @@
-load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
+load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
 load(":cargo_workspace_graph.bzl", "cargo_platforms", "cargo_toml_dependencies", "cargo_toml_fact", "locked_dependency_versions", "new_feature_resolutions", "resolve_cargo_workspace_members", "resolve_package_facts", "select_dependency_version", "split_lockfile_packages")
 load(":resolver.bzl", "resolve")
 
@@ -536,9 +536,91 @@ def _optional_dependency_features_impl(ctx):
 
 optional_dependency_features_test = unittest.make(_optional_dependency_features_impl)
 
-def cargo_workspace_graph_tests():
-    return unittest.suite(
-        "cargo_workspace_graph_tests",
+def _resolve_member(manifest_dependencies, lockfile_dependencies, validate_lockfile):
+    triple = "x86_64-unknown-linux-gnu"
+    packages = [{"name": "itoa", "version": version} for version in ["0.4.8", "1.0.19"]]
+    package_resolution = resolve_package_facts(packages, {"itoa-0.4.8": {}, "itoa-1.0.19": {}})
+    graph = resolve_cargo_workspace_members(
+        None,
+        cargo_metadata = {"packages": [{
+            "name": "consumer",
+            "version": "0.1.0",
+            "dependencies": [
+                {"name": name, "req": req, "source": "registry+https://github.com/rust-lang/crates.io-index"}
+                for name, req in manifest_dependencies.items()
+            ],
+        }]},
+        packages = packages,
+        workspace_members = [{"name": "consumer", "version": "0.1.0", "dependencies": lockfile_dependencies}],
+        package_resolution = package_resolution,
+        annotations = {},
+        platforms = cargo_platforms([triple]),
+        materialize_workspace_members = False,
+        validate_lockfile = validate_lockfile,
+    )
+    return sorted(graph.workspace_dep_labels_by_triple[triple])
+
+def _unvalidated_lockfile_skips_missing_dependencies_impl(ctx):
+    env = unittest.begin(ctx)
+    labels = _resolve_member({"itoa": "^1", "memchr": "^2"}, ["itoa 1.0.19"], validate_lockfile = False)
+    asserts.equals(env, ["//itoa-1.0.19"], labels)
+    return unittest.end(env)
+
+unvalidated_lockfile_skips_missing_dependencies_test = unittest.make(_unvalidated_lockfile_skips_missing_dependencies_impl)
+
+def _stale_lockfile_impl(ctx):
+    _resolve_member(ctx.attr.manifest_dependencies, ctx.attr.lockfile_dependencies, validate_lockfile = True)
+    return []
+
+_stale_lockfile = rule(
+    implementation = _stale_lockfile_impl,
+    attrs = {
+        "manifest_dependencies": attr.string_dict(),
+        "lockfile_dependencies": attr.string_list(),
+    },
+)
+
+def _stale_lockfile_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    asserts.expect_failure(env, ctx.attr.message)
+    return analysistest.end(env)
+
+_stale_lockfile_test = analysistest.make(
+    _stale_lockfile_test_impl,
+    expect_failure = True,
+    attrs = {"message": attr.string()},
+)
+
+def cargo_workspace_graph_tests(name):
+    """Declare Cargo workspace graph tests.
+
+    Args:
+        name: Test suite name.
+    """
+
+    tests = [name + "_success"]
+
+    # A Cargo.toml dependency without a matching Cargo.lock entry must fail instead of being dropped.
+    for suffix, manifest_dependencies, lockfile_dependencies, message in [
+        ("missing", {"itoa": "^1", "memchr": "^2"}, ["itoa 1.0.19"], "consumer requires memchr ^2 but Cargo.lock does not list it."),
+        ("mismatched", {"itoa": "^2"}, ["itoa 0.4.8", "itoa 1.0.19"], "consumer requires itoa ^2 but Cargo.lock has 0.4.8, 1.0.19."),
+    ]:
+        target = name + "_stale_lockfile_" + suffix
+        _stale_lockfile(
+            name = target,
+            manifest_dependencies = manifest_dependencies,
+            lockfile_dependencies = lockfile_dependencies,
+            tags = ["manual"],
+        )
+        _stale_lockfile_test(
+            name = target + "_test",
+            target_under_test = ":" + target,
+            message = message,
+        )
+        tests.append(target + "_test")
+
+    unittest.suite(
+        name + "_success",
         target_build_dependencies_test,
         platform_bits_test,
         late_optional_feature_test,
@@ -553,4 +635,6 @@ def cargo_workspace_graph_tests():
         select_dependency_version_uses_req_for_duplicate_versions_test,
         split_lockfile_packages_finds_local_package_paths_test,
         optional_dependency_features_test,
+        unvalidated_lockfile_skips_missing_dependencies_test,
     )
+    native.test_suite(name = name, tests = tests)

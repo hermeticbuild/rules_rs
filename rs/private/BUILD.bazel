@@ -48,7 +48,7 @@ cargo_manifest_tests()
 
 cargo_toml_utils_tests()
 
-cargo_workspace_graph_tests()
+cargo_workspace_graph_tests(name = "cargo_workspace_graph_tests")
 
 cfg_parser_tests()
 
