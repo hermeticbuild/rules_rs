@@ -1,3 +1,4 @@
+load("@rules_rs//rs:cargo_build_script.bzl", "cargo_build_script")
 load("@rules_rs//rs:rust_library.bzl", "rust_library")
 load("@rules_rs//rs:rust_proc_macro.bzl", "rust_proc_macro")
 load("@rules_rs//rs:rust_test.bzl", "rust_test")
@@ -44,6 +45,29 @@ miri_test(
     edition = "2024",
     target_compatible_with = NOT_WINDOWS,
     deps = [":miri_dep"],
+)
+
+cargo_build_script(
+    name = "miri_out_dir_dep_build_script",
+    srcs = ["miri_build_script.rs"],
+    edition = "2024",
+)
+
+rust_library(
+    name = "miri_out_dir_dep",
+    srcs = ["miri_out_dir_dep.rs"],
+    crate_name = "miri_out_dir_dep",
+    edition = "2024",
+    deps = [":miri_out_dir_dep_build_script"],
+)
+
+miri_test(
+    name = "miri_build_script_test",
+    timeout = "long",
+    srcs = ["miri_build_script_test.rs"],
+    edition = "2024",
+    target_compatible_with = NOT_WINDOWS,
+    deps = [":miri_out_dir_dep"],
 )
 
 rust_proc_macro(
