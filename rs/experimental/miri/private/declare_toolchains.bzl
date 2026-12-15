@@ -2,7 +2,7 @@ load("@rules_rust//rust/platform:triple.bzl", _parse_triple = "triple")
 load("//rs/experimental/miri/private:sysroot.bzl", "miri_sysroot")
 load("//rs/experimental/miri/private:toolchain.bzl", "miri_sysroot_toolchain", "miri_toolchain")
 load("//rs/platforms:triples.bzl", "ALL_TARGET_TRIPLES", "SUPPORTED_EXEC_TRIPLES", "triple_to_rust_constraint_set")
-load("//rs/toolchains:toolchain_utils.bzl", "sanitize_triple", "sanitize_version")
+load("//rs/toolchains:toolchain_utils.bzl", "os_constraint", "sanitize_triple", "sanitize_version")
 
 def declare_miri_toolchains(
         *,
@@ -26,7 +26,7 @@ def declare_miri_toolchains(
         exec_triple = _parse_triple(triple)
         triple_suffix = exec_triple.system + "_" + exec_triple.arch
         exec_compatible_with = [
-            "@platforms//os:" + exec_triple.system,
+            os_constraint(exec_triple.system),
             "@platforms//cpu:" + exec_triple.arch,
         ]
 

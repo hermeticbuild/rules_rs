@@ -1,6 +1,7 @@
 load("@bazel_lib//:bzl_library.bzl", "bzl_library")
 load(":declare_rustc_toolchains_test.bzl", "declare_rustc_toolchains_test_suite")
 load(":declare_tool_toolchains_test.bzl", "declare_tool_toolchains_test_suite")
+load(":os_constraint_test.bzl", "os_constraint_test_suite")
 
 filegroup(
     name = "custom_cargo",
@@ -11,6 +12,8 @@ filegroup(
 declare_rustc_toolchains_test_suite(name = "declare_rustc_toolchains_tests")
 
 declare_tool_toolchains_test_suite(name = "declare_tool_toolchains_tests")
+
+os_constraint_test_suite(name = "os_constraint_tests")
 
 bzl_library(
     name = "declare_rustc_toolchains_test",
@@ -27,6 +30,18 @@ bzl_library(
     deps = [
         "//rs/toolchains:declare_rust_analyzer_toolchains",
         "//rs/toolchains:declare_rustfmt_toolchains",
+        "@bazel_skylib//lib:unittest",
+    ],
+)
+
+bzl_library(
+    name = "os_constraint_test",
+    srcs = ["os_constraint_test.bzl"],
+    deps = [
+        "//rs/toolchains:declare_rust_analyzer_toolchains",
+        "//rs/toolchains:declare_rustc_toolchains",
+        "//rs/toolchains:declare_rustfmt_toolchains",
+        "//rs/toolchains:toolchain_utils",
         "@bazel_skylib//lib:unittest",
     ],
 )

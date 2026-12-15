@@ -38,6 +38,7 @@ alias(
 bzl_library(
     name = "declare_bindgen_toolchains",
     srcs = ["declare_bindgen_toolchains.bzl"],
+    deps = [":toolchain_utils"],
 )
 
 bzl_library(

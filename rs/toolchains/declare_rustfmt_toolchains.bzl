@@ -2,7 +2,7 @@ load("@rules_rust//rust:rustfmt_toolchain.bzl", "rustfmt_toolchain")
 load("@rules_rust//rust/platform:triple.bzl", _parse_triple = "triple")
 load("@rust_toolchain_labels//:defs.bzl", "rust_toolchain_component_label")
 load("//rs/platforms:triples.bzl", "SUPPORTED_EXEC_TRIPLES")
-load("//rs/toolchains:toolchain_utils.bzl", "rust_channel", "sanitize_version")
+load("//rs/toolchains:toolchain_utils.bzl", "os_constraint", "rust_channel", "sanitize_version")
 
 def declare_rustfmt_toolchains(
         *,
@@ -39,7 +39,7 @@ def declare_rustfmt_toolchains(
         native.toolchain(
             name = "{}_{}_rustfmt_{}".format(exec_triple.system, exec_triple.arch, version_key),
             exec_compatible_with = [
-                "@platforms//os:" + exec_triple.system,
+                os_constraint(exec_triple.system),
                 "@platforms//cpu:" + exec_triple.arch,
             ],
             target_compatible_with = [],

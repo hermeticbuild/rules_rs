@@ -6,7 +6,7 @@ load("@rules_rust//rust/platform:triple.bzl", _parse_triple = "triple")
 load("@rust_toolchain_labels//:defs.bzl", "rust_toolchain_component_label")
 load("//rs/platforms:triples.bzl", "ALL_TARGET_TRIPLES", "SUPPORTED_EXEC_TRIPLES", "SUPPORTED_TIER_3_TRIPLES")
 load("//rs/private:bpf_linker_repository.bzl", "bpf_linker_binary_name", "bpf_linker_repository_name")
-load("//rs/toolchains:toolchain_utils.bzl", "rust_channel", "sanitize_triple", "sanitize_version")
+load("//rs/toolchains:toolchain_utils.bzl", "os_constraint", "rust_channel", "sanitize_triple", "sanitize_version")
 
 def _rustc_flags_to_select(rustc_flags_by_triple):
     return select(
@@ -141,7 +141,7 @@ def declare_rustc_toolchains(
         toolchain_prefix = name + "_" + triple_suffix + "_" + version_key
         rust_toolchain_name = toolchain_prefix + "_rust_toolchain"
         exec_compatible_with = [
-            "@platforms//os:" + exec_triple.system,
+            os_constraint(exec_triple.system),
             "@platforms//cpu:" + exec_triple.arch,
         ]
 

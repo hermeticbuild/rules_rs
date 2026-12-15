@@ -1,5 +1,7 @@
 """Declares toolchains for the self-contained bindgen prebuilts."""
 
+load("//rs/toolchains:toolchain_utils.bzl", "os_constraint")
+
 BINDGEN_PREBUILTS = [
     struct(
         name = "darwin_amd64",
@@ -69,7 +71,7 @@ def declare_bindgen_toolchains():
             name = prebuilt.name,
             exec_compatible_with = [
                 "@platforms//cpu:" + prebuilt.cpu,
-                "@platforms//os:" + prebuilt.os,
+                os_constraint(prebuilt.os),
             ],
             toolchain = prebuilt.name + "_impl",
             toolchain_type = "@rules_rs//rs:bindgen_toolchain_type",
