@@ -19,7 +19,8 @@ filegroup(
 """
 
 def _clippy_repository_impl(rctx):
-    return install_rust_preview(rctx, "clippy", _build_file_tmpl)
+    # rust_toolchain runs clippy-driver and cargo-clippy from its sysroot.
+    return install_rust_preview(rctx, "clippy", _build_file_tmpl, runs_from_sysroot = True)
 
 clippy_repository = repository_rule(
     implementation = _clippy_repository_impl,
