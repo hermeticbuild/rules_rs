@@ -8,6 +8,18 @@ load("//rs/platforms:triples.bzl", "ALL_TARGET_TRIPLES", "SUPPORTED_EXEC_TRIPLES
 load("//rs/private:bpf_linker_repository.bzl", "bpf_linker_binary_name", "bpf_linker_repository_name")
 load("//rs/toolchains:toolchain_utils.bzl", "rust_channel", "sanitize_triple", "sanitize_version")
 
+# Compact unwind on AArch64 Apple targets cannot encode the epilogue CFI that
+# rustc's default asynchronous unwind tables carry, so nearly every function
+# falls back to a DWARF FDE in __eh_frame, and ld64 can only reference FDEs in
+# the first 16 MiB of it. Exec crates keep the default: they build for the
+# exec triple, and rustc rejects the flag where unwind tables are required,
+# e.g. on Windows MSVC.
+_DEFAULT_TARGET_RUSTC_FLAGS = {
+    triple: ["-Cforce-unwind-tables=no"]
+    for triple in ALL_TARGET_TRIPLES
+    if triple.split("-")[0] in ("aarch64", "arm64e", "arm64_32") and triple.split("-")[1] == "apple"
+}
+
 def _rustc_flags_to_select(rustc_flags_by_triple):
     return select(
         {"@rules_rs//rs/platforms/config:" + triple: flags for triple, flags in rustc_flags_by_triple.items()} |
@@ -242,7 +254,7 @@ def declare_rustc_toolchains(
             }),
             default_edition = edition,
             extra_exec_rustc_flags = _rustc_flags_to_select(extra_exec_rustc_flags),
-            extra_rustc_flags = _rustc_flags_to_select(extra_rustc_flags),
+            extra_rustc_flags = _rustc_flags_to_select(_DEFAULT_TARGET_RUSTC_FLAGS) + _rustc_flags_to_select(extra_rustc_flags),
             exec_triple = triple,
             target_triple = select(target_triple_select),
             visibility = ["//visibility:public"],

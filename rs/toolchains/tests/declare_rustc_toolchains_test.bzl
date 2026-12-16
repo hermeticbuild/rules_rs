@@ -42,6 +42,7 @@ def _selection_test_impl(ctx):
     asserts.equals(env, ctx.attr.expected_linker, toolchain.linker.basename if toolchain.linker else "")
     asserts.equals(env, ctx.attr.expected_dlltool, toolchain.dlltool.basename if toolchain.dlltool else "")
     asserts.equals(env, ctx.attr.expected_flags, toolchain.extra_rustc_flags)
+    asserts.equals(env, ctx.attr.expected_exec_flags, toolchain.extra_exec_rustc_flags)
     asserts.equals(env, None, toolchain.cargo)
     asserts.equals(env, ctx.attr.expected_cargo, resolved.cargo.cargo.basename)
     if ctx.attr.expected_cargo == "custom-cargo":
@@ -65,6 +66,7 @@ def _selection_test(triple, bootstrap = False, exec_triple = "x86_64-unknown-lin
             "expected_linker_preference": attr.string(),
             "expected_cargo": attr.string(default = "custom-cargo"),
             "expected_flags": attr.string_list(),
+            "expected_exec_flags": attr.string_list(),
         },
         config_settings = {
             _PLATFORM: str(Label("//rs/platforms:" + triple)),
@@ -101,6 +103,8 @@ _windows_gnu_test = _selection_test("x86_64-pc-windows-gnu")
 _windows_gnullvm_test = _selection_test("x86_64-pc-windows-gnullvm")
 _windows_msvc_test = _selection_test("x86_64-pc-windows-msvc")
 _windows_msvc_bootstrap_test = _selection_test("x86_64-pc-windows-msvc", bootstrap = True)
+_macos_aarch64_test = _selection_test("aarch64-apple-darwin")
+_macos_x86_64_test = _selection_test("x86_64-apple-darwin")
 
 def _analyze_declarations_impl(_ctx):
     return []
@@ -129,7 +133,11 @@ def declare_rustc_toolchains_test_suite(name):
         name = "narrow",
         version = "1.92.0",
         edition = "2024",
-        extra_rustc_flags = {"x86_64-unknown-uefi": ["--cfg=custom_uefi"]},
+        extra_exec_rustc_flags = {"aarch64-apple-darwin": ["--cfg=custom_macos_exec"]},
+        extra_rustc_flags = {
+            "aarch64-apple-darwin": ["--cfg=custom_macos"],
+            "x86_64-unknown-uefi": ["--cfg=custom_uefi"],
+        },
         cargo = {"x86_64-unknown-linux-gnu": ":custom_cargo"},
         exec_triples = ["x86_64-unknown-linux-gnu"],
         target_triples = [
@@ -144,6 +152,8 @@ def declare_rustc_toolchains_test_suite(name):
             "x86_64-pc-windows-gnu",
             "x86_64-pc-windows-gnullvm",
             "x86_64-pc-windows-msvc",
+            "aarch64-apple-darwin",
+            "x86_64-apple-darwin",
         ],
     )
     declare_rustc_toolchains(
@@ -179,6 +189,8 @@ def declare_rustc_toolchains_test_suite(name):
         ("windows_gnullvm", _windows_gnullvm_test, {}),
         ("windows_msvc", _windows_msvc_test, {}),
         ("windows_msvc_bootstrap", _windows_msvc_bootstrap_test, {}),
+        ("macos_aarch64", _macos_aarch64_test, {"expected_flags": ["-Cforce-unwind-tables=no", "--cfg=custom_macos"], "expected_exec_flags": ["--cfg=custom_macos_exec"]}),
+        ("macos_x86_64", _macos_x86_64_test, {}),
     ]:
         test_rule(
             name = test_name + "_test",
