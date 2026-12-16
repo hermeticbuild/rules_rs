@@ -12,6 +12,7 @@ load(
     "rust_redist_manifest_url",
     "rust_redist_url_templates",
     "rust_src_archive",
+    "rustc_lib_alias",
     "rustc_lib_build_file",
     "rustc_src_archive",
 )
@@ -96,10 +97,21 @@ def _rustc_lib_build_file_test_impl(ctx):
 
     return unittest.end(env)
 
+def _rustc_lib_alias_test_impl(ctx):
+    env = unittest.begin(ctx)
+    content = rustc_lib_alias(Label("@@rules_rs++toolchains+rustc_linux_x86_64_1_96_1//:BUILD.bazel"))
+
+    asserts.true(env, 'name = "rustc_lib"' in content)
+    asserts.true(env, 'actual = "@@rules_rs++toolchains+rustc_linux_x86_64_1_96_1//:rustc_lib"' in content)
+    asserts.false(env, "glob(" in content)
+
+    return unittest.end(env)
+
 _rust_tool_archive_names_test = unittest.make(_rust_tool_archive_names_test_impl)
 _rust_archive_urls_test = unittest.make(_rust_archive_urls_test_impl)
 _rust_analyzer_proc_macro_srv_versions_test = unittest.make(_rust_analyzer_proc_macro_srv_versions_test_impl)
 _rustc_lib_build_file_test = unittest.make(_rustc_lib_build_file_test_impl)
+_rustc_lib_alias_test = unittest.make(_rustc_lib_alias_test_impl)
 
 def rust_repository_utils_tests():
     return unittest.suite(
@@ -108,4 +120,5 @@ def rust_repository_utils_tests():
         _rust_archive_urls_test,
         _rust_analyzer_proc_macro_srv_versions_test,
         _rustc_lib_build_file_test,
+        _rustc_lib_alias_test,
     )

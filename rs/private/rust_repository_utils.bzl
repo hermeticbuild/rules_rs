@@ -23,6 +23,14 @@ filegroup(
 )
 """
 
+_rustc_lib_alias_tmpl = """\
+alias(
+    name = "rustc_lib",
+    actual = "@@{repo_name}//:rustc_lib",
+    visibility = ["//visibility:public"],
+)
+"""
+
 def check_version_valid(version, iso_date, param_prefix = ""):
     if not version and iso_date:
         fail("{param_prefix}iso_date must be paired with a {param_prefix}version".format(param_prefix = param_prefix))
@@ -117,20 +125,20 @@ def rust_archive_extension(urls):
         return ""
     return url[url.rfind(".tar."):]
 
-def rust_tool_archive(rctx, tool, dir, triple, sha256 = None):
+def rust_tool_archive(rctx, tool, dir, triple):
     tool_suburl = produce_tool_suburl(tool, triple, rctx.attr.version, rctx.attr.iso_date)
     urls = [url.format(tool_suburl) for url in rctx.attr.urls]
     tool_path = produce_tool_path(tool, rctx.attr.version, triple)
     return struct(
         auth = get_auth(rctx, urls),
         output = tool_suburl.replace("/", "_").replace(":", "_") + rust_archive_extension(urls),
-        sha256 = sha256 or rctx.attr.sha256,
+        sha256 = rctx.attr.sha256,
         strip_prefix = "{}/{}".format(tool_path, dir),
         urls = urls,
     )
 
-def download_and_extract(rctx, tool, dir, triple, sha256 = None):
-    archive = rust_tool_archive(rctx, tool, dir, triple, sha256 = sha256)
+def download_and_extract(rctx, tool, dir, triple):
+    archive = rust_tool_archive(rctx, tool, dir, triple)
     rctx.download_and_extract(
         archive.urls,
         sha256 = archive.sha256,
@@ -150,16 +158,36 @@ def install_rust_preview(rctx, tool, build_file_template):
       Repository metadata for the installed tool.
     """
     exec_triple = _parse_triple(rctx.attr.triple)
+    rustc_root = rctx.path(rctx.attr.rustc_anchor).dirname
     download_and_extract(rctx, tool, tool + "-preview", exec_triple)
-    download_and_extract(rctx, "rustc", "rustc", exec_triple, sha256 = rctx.attr.rustc_sha256)
+    link_rustc_libraries(rctx, rustc_root, exec_triple)
     rctx.file(
         "BUILD.bazel",
         build_file_template.format(
             binary_ext = system_to_binary_ext(exec_triple.system),
-            rustc_lib = rustc_lib_build_file(exec_triple),
+            rustc_lib = rustc_lib_alias(rctx.attr.rustc_anchor),
         ),
     )
     return rctx.repo_metadata(reproducible = True)
+
+def rustc_lib_alias(rustc_anchor):
+    """Returns a rustc_lib alias to the rustc repository that rustc_anchor belongs to."""
+    return _rustc_lib_alias_tmpl.format(repo_name = rustc_anchor.repo_name)
+
+def link_rustc_libraries(rctx, rustc_root, triple):
+    """Links the rustc repository's libraries beside this repository's binaries."""
+    lib = rctx.path("lib")
+    if lib.exists:
+        for entry in rustc_root.get_child("lib").readdir():
+            if not lib.get_child(entry.basename).exists:
+                rctx.symlink(entry, "lib/" + entry.basename)
+    else:
+        rctx.symlink(rustc_root.get_child("lib"), "lib")
+
+    if triple.system == "windows":
+        for entry in rustc_root.get_child("bin").readdir():
+            if entry.basename.endswith(".dll") and not rctx.path("bin/" + entry.basename).exists:
+                rctx.symlink(entry, "bin/" + entry.basename)
 
 RUST_SRC_REPOSITORY_ATTR = {
     "version": attr.string(mandatory = True),
@@ -173,5 +201,8 @@ RUST_REPOSITORY_COMMON_ATTR = RUST_SRC_REPOSITORY_ATTR | {
 }
 
 RUST_PREVIEW_REPOSITORY_ATTR = RUST_REPOSITORY_COMMON_ATTR | {
-    "rustc_sha256": attr.string(mandatory = True),
+    "rustc_anchor": attr.label(
+        doc = "A file in the root of the rustc repository whose libraries the tool loads.",
+        mandatory = True,
+    ),
 }
