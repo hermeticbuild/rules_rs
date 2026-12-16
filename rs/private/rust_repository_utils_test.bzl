@@ -95,6 +95,12 @@ def _rustc_lib_build_file_test_impl(ctx):
     asserts.true(env, "lib/rustlib/x86_64-unknown-linux-gnu/codegen-backends/*.so" in linux_content)
     asserts.true(env, "lib/rustlib/aarch64-pc-windows-msvc/codegen-backends/*.dll" in windows_content)
 
+    driver_lib = linux_content.partition('name = "rustc_lib"')[0]
+    asserts.true(env, 'name = "rustc_driver_lib"' in driver_lib)
+    asserts.true(env, '"lib/*.so*"' in driver_lib)
+    asserts.false(env, "lib/rustlib/" in driver_lib)
+    asserts.true(env, 'srcs = [":rustc_driver_lib"]' in linux_content)
+
     return unittest.end(env)
 
 def _rustc_lib_alias_test_impl(ctx):
@@ -102,7 +108,7 @@ def _rustc_lib_alias_test_impl(ctx):
     content = rustc_lib_alias(Label("@@rules_rs++toolchains+rustc_linux_x86_64_1_96_1//:BUILD.bazel"))
 
     asserts.true(env, 'name = "rustc_lib"' in content)
-    asserts.true(env, 'actual = "@@rules_rs++toolchains+rustc_linux_x86_64_1_96_1//:rustc_lib"' in content)
+    asserts.true(env, 'actual = "@@rules_rs++toolchains+rustc_linux_x86_64_1_96_1//:rustc_driver_lib"' in content)
     asserts.false(env, "glob(" in content)
 
     return unittest.end(env)

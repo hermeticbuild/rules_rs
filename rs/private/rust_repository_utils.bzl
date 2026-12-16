@@ -8,11 +8,21 @@ _RUST_ARCHIVE_EXTENSIONS = (".tar.gz", ".tar.xz", ".tar.zst")
 
 _rustc_lib_build_file_tmpl = """\
 filegroup(
-    name = "rustc_lib",
+    name = "rustc_driver_lib",
     srcs = glob(
         [
             "bin/*{dylib_ext}",
             "lib/*{dylib_ext}*",
+        ],
+        allow_empty = True,
+    ),
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "rustc_lib",
+    srcs = [":rustc_driver_lib"] + glob(
+        [
             "lib/rustlib/{target_triple}/codegen-backends/*{dylib_ext}",
             "lib/rustlib/{target_triple}/lib/*{dylib_ext}*",
             "lib/rustlib/{target_triple}/lib/*.rmeta",
@@ -26,7 +36,7 @@ filegroup(
 _rustc_lib_alias_tmpl = """\
 alias(
     name = "rustc_lib",
-    actual = "@@{repo_name}//:rustc_lib",
+    actual = "@@{repo_name}//:rustc_driver_lib",
     visibility = ["//visibility:public"],
 )
 """
