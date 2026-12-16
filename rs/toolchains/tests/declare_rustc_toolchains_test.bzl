@@ -4,23 +4,29 @@ load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
 load("//rs/toolchains:declare_rustc_toolchains.bzl", "declare_rustc_toolchains")
 
 _RUST_TOOLCHAIN = "@rules_rust//rust:toolchain_type"
+_RUST_BOOTSTRAP_TOOLCHAIN = "@rules_rust//rust:bootstrap_toolchain_type"
 _CARGO_TOOLCHAIN = "@rules_rust//cargo:toolchain_type"
 _PLATFORM = "//command_line_option:platforms"
-_BOOTSTRAP = str(Label("@rules_rust//rust/private:bootstrap_setting"))
 _SOURCE_STDLIB = str(Label("//rs/private:source_stdlib_building"))
 _PACKAGE = "//rs/toolchains/tests:"
 
 _ResolvedToolchains = provider(fields = ["rust", "cargo"])
 
 def _resolved_toolchain_impl(ctx):
+    rust_toolchain_type = _RUST_BOOTSTRAP_TOOLCHAIN if _RUST_BOOTSTRAP_TOOLCHAIN in ctx.toolchains else _RUST_TOOLCHAIN
     return [_ResolvedToolchains(
-        rust = ctx.toolchains[_RUST_TOOLCHAIN],
+        rust = ctx.toolchains[rust_toolchain_type],
         cargo = ctx.toolchains[_CARGO_TOOLCHAIN],
     )]
 
 _resolved_toolchain = rule(
     implementation = _resolved_toolchain_impl,
     toolchains = [_RUST_TOOLCHAIN, _CARGO_TOOLCHAIN],
+)
+
+_resolved_bootstrap_toolchain = rule(
+    implementation = _resolved_toolchain_impl,
+    toolchains = [_RUST_BOOTSTRAP_TOOLCHAIN, _CARGO_TOOLCHAIN],
 )
 
 def _selection_test_impl(ctx):
@@ -68,7 +74,6 @@ def _selection_test(triple, bootstrap = False, exec_triple = "x86_64-unknown-lin
         },
         config_settings = {
             _PLATFORM: str(Label("//rs/platforms:" + triple)),
-            _BOOTSTRAP: bootstrap,
             # Analyze BPF toolchain selection without building its source stdlib.
             _SOURCE_STDLIB: True,
             "//command_line_option:extra_execution_platforms": [str(Label("//rs/platforms:" + exec_triple))],
@@ -158,6 +163,7 @@ def declare_rustc_toolchains_test_suite(name):
         tags = ["manual"],
     )
     _resolved_toolchain(name = "resolved_toolchain", tags = ["manual"])
+    _resolved_bootstrap_toolchain(name = "resolved_bootstrap_toolchain", tags = ["manual"])
 
     tests = []
     for test_name, test_rule, kwargs in [
@@ -182,7 +188,7 @@ def declare_rustc_toolchains_test_suite(name):
     ]:
         test_rule(
             name = test_name + "_test",
-            target_under_test = ":resolved_toolchain",
+            target_under_test = ":resolved_bootstrap_toolchain" if "bootstrap" in test_name else ":resolved_toolchain",
             **kwargs
         )
         tests.append(":" + test_name + "_test")
