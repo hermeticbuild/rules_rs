@@ -13,11 +13,23 @@ def normalize_path(path):
     return str(path).replace("\\", "/")
 
 def manifest_package_dir(manifest_path, repo_root):
-    package_dir = normalize_path(manifest_path).removeprefix(repo_root + "/")
-    if package_dir == "Cargo.toml":
-        return ""
+    """Return the directory of a Cargo manifest relative to repo_root, or "" for the root.
 
-    return package_dir.removesuffix("/Cargo.toml")
+    A workspace member outside repo_root yields a path such as "../foo".
+    """
+    package_dir = relative_to_workspace(paths.dirname(normalize_path(manifest_path)), repo_root)
+    return "" if package_dir == "." else package_dir
+
+def bazel_package_for(workspace_package, package_dir):
+    """Return the Bazel package of a Cargo package directory relative to the workspace root."""
+    if not package_dir:
+        return workspace_package
+    package = paths.normalize(paths.join(workspace_package, package_dir))
+    if package == ".":
+        return ""
+    if package == ".." or package.startswith("../"):
+        fail("Cargo package directory %s is outside the Bazel workspace (Cargo workspace in package %r)" % (package_dir, workspace_package))
+    return package
 
 def exclude_deps_from_features(features):
     return [f for f in features if not f.startswith("dep:")]
@@ -606,7 +618,7 @@ def workspace_dep_data(
             if not src_path:
                 continue
 
-            entrypoint = normalize_path(src_path).removeprefix(repo_root + "/")
+            entrypoint = relative_to_workspace(src_path, repo_root)
             if package_dir and entrypoint.startswith(package_dir + "/"):
                 entrypoint = entrypoint.removeprefix(package_dir + "/")
 
@@ -621,7 +633,10 @@ def workspace_dep_data(
             if not bazel_target:
                 if not dep_path:
                     continue
-                bazel_target = "//" + paths.join(workspace_package, normalize_path(dep_path).removeprefix(repo_root + "/"))
+                dep_package = bazel_package_for(workspace_package, relative_to_workspace(dep_path, repo_root))
+                if not dep_package:
+                    fail("%s depends on %s at the Bazel workspace root, which has no package name to use as a target" % (package["name"], dep["name"]))
+                bazel_target = "//" + dep_package
 
             if dep_path and normalize_path(dep_path) == package_manifest_dir:
                 continue
@@ -653,7 +668,7 @@ def workspace_dep_data(
             for triple in platform_triples:
                 crate_features[triple].update(exclude_deps_from_features(feature_resolutions.features_enabled[triple]))
 
-        bazel_package = paths.join(workspace_package, package_dir) if package_dir else workspace_package
+        bazel_package = bazel_package_for(workspace_package, package_dir)
 
         crate_features, crate_features_by_platform = shared_and_per_platform(crate_features, use_legacy_rules_rust_platforms)
         deps, deps_by_platform = shared_and_per_platform(deps, use_legacy_rules_rust_platforms)
