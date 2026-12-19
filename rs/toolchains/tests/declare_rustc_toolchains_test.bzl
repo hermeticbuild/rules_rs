@@ -189,7 +189,7 @@ def declare_rustc_toolchains_test_suite(name):
         ("windows_gnullvm", _windows_gnullvm_test, {}),
         ("windows_msvc", _windows_msvc_test, {}),
         ("windows_msvc_bootstrap", _windows_msvc_bootstrap_test, {}),
-        ("macos_aarch64", _macos_aarch64_test, {"expected_flags": ["-Cforce-unwind-tables=no", "--cfg=custom_macos"], "expected_exec_flags": ["--cfg=custom_macos_exec"]}),
+        ("macos_aarch64", _macos_aarch64_test, {"expected_flags": ["-Cforce-unwind-tables=no", "--cfg=custom_macos"], "expected_exec_flags": ["-Cforce-unwind-tables=no", "--cfg=custom_macos_exec"]}),
         ("macos_x86_64", _macos_x86_64_test, {}),
     ]:
         test_rule(
