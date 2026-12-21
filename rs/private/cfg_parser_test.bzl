@@ -138,6 +138,12 @@ def _cfg_parser_smoke_test_impl(ctx):
     results = cfg_matches_expr_for_triples(_cfg('feature = "serde"'), triples)
     asserts.equals(env, results.matches, [])
 
+    # rustc reports an ABI for powerpc64-unknown-linux-musl that its triple does
+    # not spell.
+    ppc64_musl = "powerpc64-unknown-linux-musl"
+    results = cfg_matches_expr_for_triples(_cfg('target_abi = "elfv2"'), [linux_gnu, ppc64_musl])
+    asserts.equals(env, results.matches, [ppc64_musl])
+
     info = cfg_matches_expr_for_cfg_attrs(
         _cfg('all(feature = "serde", target_feature = "sse2")'),
         [triple_to_cfg_attrs(linux_gnu)],

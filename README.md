@@ -69,9 +69,15 @@ use_repo(crate, "crates")
 To package the Rust standard library's copyright notices alongside a binary, add
 `@default_rust_toolchains//:library_notice` to the packaging rule's inputs.
 It supplies the selected Rust release's `COPYRIGHT-library.html` on every target
-platform. For a named toolchain, use that repository name instead. Rust releases
-before 1.86 did not ship this file. They can still compile Rust code, but a
-packaging rule that requests the notice will fail.
+platform. For a named toolchain, use that repository name instead.
+
+### Supported Rust versions
+
+The oldest Rust release that `rules_rs` supports is 1.90. Older releases may
+work, but are not tested. CI builds a test with the oldest supported release.
+
+Some target triples need a newer release, because Rust did not publish their
+standard library before. `powerpc64-unknown-linux-musl` needs 1.95.
 
 ### Toolchain declarations in dependencies
 
@@ -355,8 +361,10 @@ declare_rustc_toolchains(
 
 A `rustc` dictionary selects execution triples automatically. A single compiler
 label can instead be combined with `exec_triples`. Use `target_triples` to limit
-supported target platforms. Omit `rustc` to use the generated compiler while
-overriding another component.
+supported target platforms. By default, the toolchains match
+`powerpc64-unknown-linux-musl` only when the release publishes its standard
+library (Rust 1.95.0 and later) or a `rust_std` dictionary supplies one. Omit
+`rustc` to use the generated compiler while overriding another component.
 
 Register the custom package in `MODULE.bazel` to select both Rust and Cargo
 for the declared execution and target triples.
