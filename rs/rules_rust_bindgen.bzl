@@ -24,9 +24,8 @@ load("//rs/toolchains:declare_bindgen_toolchains.bzl", "BINDGEN_PREBUILTS", "bin
 
 _BINDGEN_TOOLCHAIN_TYPE = Label("//rs:bindgen_toolchain_type")
 
-def _clang_compile_flags(ctx, cc_toolchain, feature_configuration):
+def _clang_compile_config(ctx, cc_toolchain, feature_configuration):
     compilation_context = ctx.attr.cc_lib[CcInfo].compilation_context
-    is_clang_cl = cc_toolchain.compiler == "clang-cl"
     compile_variables = cc_common.create_compile_variables(
         cc_toolchain = cc_toolchain,
         feature_configuration = feature_configuration,
@@ -43,14 +42,22 @@ def _clang_compile_flags(ctx, cc_toolchain, feature_configuration):
         ),
         user_compile_flags = ctx.attr.clang_flags,
     )
-    compile_flags = cc_common.get_memory_inefficient_command_line(
+    return struct(
+        clang_flags = ctx.attr.clang_flags,
         feature_configuration = feature_configuration,
-        action_name = C_COMPILE_ACTION_NAME,
+        is_clang_cl = cc_toolchain.compiler == "clang-cl",
         variables = compile_variables,
     )
-    if is_clang_cl:
+
+def _clang_compile_flags(config):
+    compile_flags = cc_common.get_memory_inefficient_command_line(
+        feature_configuration = config.feature_configuration,
+        action_name = C_COMPILE_ACTION_NAME,
+        variables = config.variables,
+    )
+    if config.is_clang_cl:
         return ["--driver-mode=cl"] + compile_flags
-    clang_flags = normalize_msvc_compile_flags(ctx.attr.clang_flags)
+    clang_flags = normalize_msvc_compile_flags(config.clang_flags)
     compile_flags = normalize_msvc_compile_flags(compile_flags)
 
     allowed_flag_prefixes = (
@@ -121,7 +128,12 @@ def _rust_bindgen_impl(ctx):
     args.add(header)
     args.add("--output", output)
     args.add("--")
-    args.add_all(_clang_compile_flags(ctx, cc_toolchain, feature_configuration))
+
+    # Expand CcToolchainVariables with the same path mapper as the headers.
+    args.add_all(
+        [_clang_compile_config(ctx, cc_toolchain, feature_configuration)],
+        map_each = _clang_compile_flags,
+    )
 
     bindgen_toolchain = ctx.toolchains[_BINDGEN_TOOLCHAIN_TYPE]
     ctx.actions.run(
@@ -131,13 +143,20 @@ def _rust_bindgen_impl(ctx):
         outputs = [output],
         tools = cc_toolchain.all_files,
         mnemonic = "RustBindgen",
+        execution_requirements = {"supports-path-mapping": ""},
         progress_message = "Generating Rust bindings for {}".format(header.short_path),
         toolchain = _BINDGEN_TOOLCHAIN_TYPE,
     )
 
 rust_bindgen = rule(
     implementation = _rust_bindgen_impl,
-    doc = "Generates Rust bindings for a C header with a hermetic bindgen executable.",
+    doc = """Generates Rust bindings for a C header with a hermetic bindgen executable.
+
+With `--experimental_output_paths=strip`, generated include directories require
+the [Bazel C++ argument mapping fix](https://github.com/bazelbuild/bazel/pull/30789)
+or equivalent behavior. Avoid `+` in `--platform_suffix` (use `asan` instead
+of `+asan`). Bazel can map the header but leave its generated `-I` directory
+at the original path when the configuration name contains `+`.""",
     attrs = {
         "bindgen_flags": attr.string_list(
             doc = "Arguments passed to bindgen before the input header.",

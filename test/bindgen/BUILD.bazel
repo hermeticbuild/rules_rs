@@ -1,3 +1,7 @@
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_rs//rs:rules_rust_bindgen.bzl", "rust_bindgen")
+load("@rules_rs//rs:rust_library.bzl", "rust_library")
 load("@rules_rs//rs:rust_test.bzl", "rust_test")
 
 rust_test(
@@ -8,4 +12,41 @@ rust_test(
         "@platforms//os:macos": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
+)
+
+cc_library(
+    name = "version",
+    hdrs = ["version.h"],
+    include_prefix = "api",
+)
+
+write_file(
+    name = "api_header",
+    out = "api.h",
+    content = ["#include <api/version.h>"],
+)
+
+cc_library(
+    name = "api",
+    hdrs = ["api.h"],
+    deps = ["version"],
+)
+
+rust_bindgen(
+    name = "generated_bindings",
+    cc_lib = "api",
+    header = "api.h",
+)
+
+rust_library(
+    name = "bindings",
+    srcs = ["generated_bindings"],
+    edition = "2021",
+)
+
+rust_test(
+    name = "bindings_test",
+    srcs = ["bindings_test.rs"],
+    edition = "2021",
+    deps = ["bindings"],
 )
