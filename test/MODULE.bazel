@@ -85,15 +85,18 @@ crate = use_extension("@rules_rs//rs:extensions.bzl", "crate")
 toolchains = use_extension("@rules_rs//rs/toolchains:module_extension.bzl", "toolchains")
 toolchains.toolchain(
     edition = "2024",
+    # rust-redist does not publish powerpc64-unknown-linux-musl, which the
+    # target triple analysis test needs.
+    use_rust_redist = False,
     version = "1.96.1",
 )
-# Rust 1.85 predates the standard library's copyright document.
+# The oldest Rust release that rules_rs supports.
 toolchains.toolchain(
-    name = "rust_1_85_toolchains",
-    version = "1.85.0",
+    name = "oldest_rust_toolchains",
+    version = "1.90.0",
 )
 toolchains.experimental_miri(version = "nightly/2026-04-20")
-use_repo(toolchains, "default_rust_toolchains", "miri_toolchains", "rust_1_85_toolchains")
+use_repo(toolchains, "default_rust_toolchains", "miri_toolchains", "oldest_rust_toolchains")
 
 register_toolchains("@default_rust_toolchains//...")
 

@@ -2,6 +2,7 @@
 
 load("@bazel_lib//lib:repo_utils.bzl", "repo_utils")
 load("@rules_rust//rust/platform:triple.bzl", _parse_triple = "triple")
+load("@toml2json//toml:defs.bzl", "toml")
 load("//rs/experimental/miri/private:miri_repository.bzl", "miri_repository")
 load("//rs/platforms:triples.bzl", "SUPPORTED_EXEC_TRIPLES", "SUPPORTED_TIER_1_AND_2_TRIPLES", "SUPPORTED_TIER_3_TRIPLES")
 load("//rs/private:bpf_linker_repository.bzl", "BPF_LINKER_SUPPORTED_EXEC_TRIPLES", "declare_bpf_linker_repository")
@@ -11,10 +12,13 @@ load("//rs/private:host_cargo_repository.bzl", "host_cargo_repository")
 load("//rs/private:rust_analyzer_repository.bzl", "rust_analyzer_repository")
 load(
     "//rs/private:rust_repository_utils.bzl",
+    "DEFAULT_STATIC_RUST_CHANNEL_MANIFEST_URL_TEMPLATE",
     "DEFAULT_STATIC_RUST_URL_TEMPLATES",
     "check_version_valid",
     "produce_tool_suburl",
     "rust_archive_extension",
+    "rust_channel_has_stdlib",
+    "rust_channel_manifest_suburl",
     "rust_redist_manifest_url",
     "rust_redist_url_templates",
     "rustc_src_archive",
@@ -38,6 +42,9 @@ def _sanitize_path_fragment(path):
 
 def _manifest_path(version):
     return "rust_redist_{}_manifest.json".format(_sanitize_path_fragment(version))
+
+def _channel_manifest_path(suburl):
+    return _sanitize_path_fragment(suburl) + ".toml"
 
 def _checksum_path(archive_path):
     return _sanitize_path_fragment(archive_path) + ".sha256"
@@ -264,9 +271,40 @@ def _toolchains_impl(mctx):
         if archives != None:
             rust_redist_archives[version] = archives
 
+    def _stdlib_archive_path(version, iso_date, target_triple):
+        suburl = produce_tool_suburl("rust-std", _parse_triple(target_triple), version, iso_date)
+        return _archive_path(suburl, _urls_for_version(version, iso_date, rust_redist_archives))
+
+    # Newer Rust releases add standard library targets, so upstream archives
+    # for some supported targets may not exist. Read the channel manifest to
+    # learn which ones a release publishes before requesting their checksums.
+    pending_channel_manifests = {}
+    for version in rust_versions:
+        base_version, iso_date = parsed_versions[version]
+        if _urls_for_version(base_version, iso_date, rust_redist_archives) != DEFAULT_STATIC_RUST_URL_TEMPLATES:
+            continue
+        suburl = rust_channel_manifest_suburl(base_version, iso_date)
+        if suburl in pending_channel_manifests:
+            continue
+        if all([
+            existing_facts.get(_stdlib_archive_path(base_version, iso_date, target_triple)) != None
+            for target_triple in SUPPORTED_TIER_1_AND_2_TRIPLES
+        ]):
+            continue
+        pending_channel_manifests[suburl] = mctx.download(
+            DEFAULT_STATIC_RUST_CHANNEL_MANIFEST_URL_TEMPLATE.format(suburl),
+            _channel_manifest_path(suburl),
+            block = False,
+        )
+
+    channel_manifests = {}
+    for suburl, token in pending_channel_manifests.items():
+        token.wait()
+        channel_manifests[suburl] = toml.decode_file(mctx, _channel_manifest_path(suburl))
+
     pending_downloads = {}
 
-    def _request_archive_sha(suburl, version, iso_date, allow_missing = False):
+    def _request_archive_sha(suburl, version, iso_date, allow_missing = False, target_triple = None):
         urls = _urls_for_version(version, iso_date, rust_redist_archives)
         archive_path = _archive_path(suburl, urls)
         if archive_path in new_facts:
@@ -288,6 +326,14 @@ def _toolchains_impl(mctx):
                 sha = (sha or archive["sha256"]) if archive != None else False
             if not (sha or (allow_missing and sha == False)):
                 fail("Could not resolve sha256 for {}".format(archive_path))
+        elif allow_missing and sha == False:
+            # The archive was already confirmed absent from this release.
+            pass
+        elif allow_missing and not sha and not rust_channel_has_stdlib(
+            channel_manifests[rust_channel_manifest_suburl(version, iso_date)],
+            target_triple,
+        ):
+            sha = False
         elif not sha:
             pending_downloads[archive_path] = mctx.download(
                 urls[0].format(suburl) + ".sha256",
@@ -305,6 +351,7 @@ def _toolchains_impl(mctx):
             version,
             iso_date,
             allow_missing = tool_name == "rust-std",
+            target_triple = target_triple.str if target_triple else None,
         )
 
     stdlib_targets_by_version = {}
@@ -434,7 +481,10 @@ def _toolchains_impl(mctx):
         cargo = host_cargo,
     )
 
-    toolchain_labels_repository(name = "rust_toolchain_labels")
+    toolchain_labels_repository(
+        name = "rust_toolchain_labels",
+        stdlib_target_triples = stdlib_targets_by_version,
+    )
 
     # These repositories are implementation details of rules_rs itself.
     # Report them as direct dependencies only for the rules_rs root module so

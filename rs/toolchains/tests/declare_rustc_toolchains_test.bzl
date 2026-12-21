@@ -1,14 +1,17 @@
 """Analysis tests for workspace-declared Rust toolchains."""
 
-load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
-load("//rs/toolchains:declare_rustc_toolchains.bzl", "declare_rustc_toolchains")
+load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
+load("//rs/toolchains:declare_rustc_toolchains.bzl", "declare_rustc_toolchains", "generated_target_triples")
 
 _RUST_TOOLCHAIN = "@rules_rust//rust:toolchain_type"
 _CARGO_TOOLCHAIN = "@rules_rust//cargo:toolchain_type"
 _PLATFORM = "//command_line_option:platforms"
 _BOOTSTRAP = str(Label("@rules_rust//rust/private:bootstrap_setting"))
 _SOURCE_STDLIB = str(Label("//rs/private:source_stdlib_building"))
+_DEFAULT_ALLOCATOR_LIBRARY = str(Label("@rules_rust//rust/settings:default_allocator_library"))
 _PACKAGE = "//rs/toolchains/tests:"
+_EMPTY_STDLIB = "//rs/private:empty_stdlib"
+_PPC64 = "powerpc64-unknown-linux-musl"
 
 _ResolvedToolchains = provider(fields = ["rust", "cargo"])
 
@@ -102,6 +105,64 @@ _windows_gnullvm_test = _selection_test("x86_64-pc-windows-gnullvm")
 _windows_msvc_test = _selection_test("x86_64-pc-windows-msvc")
 _windows_msvc_bootstrap_test = _selection_test("x86_64-pc-windows-msvc", bootstrap = True)
 
+def _optional_toolchain_impl(ctx):
+    return [_ResolvedToolchains(
+        rust = ctx.toolchains[_RUST_TOOLCHAIN],
+        cargo = ctx.toolchains[_CARGO_TOOLCHAIN],
+    )]
+
+_optional_toolchain = rule(
+    implementation = _optional_toolchain_impl,
+    toolchains = [
+        config_common.toolchain_type(_RUST_TOOLCHAIN, mandatory = False),
+        config_common.toolchain_type(_CARGO_TOOLCHAIN, mandatory = False),
+    ],
+)
+
+def _default_targets_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    resolved = analysistest.target_under_test(env)[_ResolvedToolchains]
+    asserts.equals(env, ctx.attr.matches, resolved.rust != None)
+    asserts.equals(env, ctx.attr.matches, resolved.cargo != None)
+    if ctx.attr.matches:
+        asserts.equals(env, "2024", resolved.rust.default_edition)
+    return analysistest.end(env)
+
+def _default_targets_test(declaration, triple):
+    return analysistest.make(
+        _default_targets_test_impl,
+        attrs = {"matches": attr.bool()},
+        config_settings = {
+            _PLATFORM: str(Label("//rs/platforms:" + triple)),
+            "//command_line_option:extra_execution_platforms": [str(Label("//rs/platforms:x86_64-unknown-linux-gnu"))],
+            "//command_line_option:extra_toolchains": [
+                str(Label(_PACKAGE + declaration + "_linux_x86_64_1_92_0_cargo")),
+                str(Label(_PACKAGE + declaration + "_linux_x86_64_to_non_bpf_targets_1_92_0")),
+            ],
+            # Resolve toolchains without a C/C++ allocator library for the target.
+            _DEFAULT_ALLOCATOR_LIBRARY: str(Label("@rules_rust//rust/private/cc:empty")),
+        },
+    )
+
+# Rust 1.92.0 does not publish the powerpc64-unknown-linux-musl standard
+# library. Only a rust_std dictionary shows that a declaration supports it.
+_default_published_test = _default_targets_test("default_targets", "x86_64-unknown-none")
+_default_unpublished_test = _default_targets_test("default_targets", _PPC64)
+_dict_supplied_test = _default_targets_test("dict_with_ppc64", _PPC64)
+_dict_other_triple_test = _default_targets_test("dict_with_ppc64", "x86_64-unknown-none")
+_dict_unset_test = _default_targets_test("dict_without_ppc64", _PPC64)
+_single_label_test = _default_targets_test("single_label", _PPC64)
+
+def _generated_target_triples_test_impl(ctx):
+    env = unittest.begin(ctx)
+
+    # The extension declares Rust 1.92.0, but not Rust 1.91.0.
+    for version in ["1.91.0", "1.92.0"]:
+        asserts.equals(env, ["x86_64-unknown-none"], generated_target_triples(version, [_PPC64, "x86_64-unknown-none"]))
+    return unittest.end(env)
+
+_generated_target_triples_test = unittest.make(_generated_target_triples_test_impl)
+
 def _analyze_declarations_impl(_ctx):
     return []
 
@@ -152,14 +213,44 @@ def declare_rustc_toolchains_test_suite(name):
         exec_triples = ["x86_64-unknown-linux-gnu"],
         target_triples = ["bpfeb-unknown-none"],
     )
+    for declaration, rust_std in {
+        "default_targets": None,
+        "dict_with_ppc64": {_PPC64: _EMPTY_STDLIB},
+        "dict_without_ppc64": {"x86_64-unknown-none": _EMPTY_STDLIB, _PPC64: None},
+        "single_label": _EMPTY_STDLIB,
+    }.items():
+        declare_rustc_toolchains(
+            name = declaration,
+            version = "1.92.0",
+            edition = "2024",
+            exec_triples = ["x86_64-unknown-linux-gnu"],
+            rust_std = rust_std,
+        )
     _analyze_declarations(
         name = "analyze_declarations",
         targets = [":" + target for target in native.existing_rules()],
         tags = ["manual"],
     )
     _resolved_toolchain(name = "resolved_toolchain", tags = ["manual"])
+    _optional_toolchain(name = "optional_toolchain", tags = ["manual"])
 
-    tests = []
+    _generated_target_triples_test(name = "generated_target_triples_test")
+    tests = [":generated_target_triples_test"]
+    for test_name, test_rule, matches in [
+        ("default_published", _default_published_test, True),
+        ("default_unpublished", _default_unpublished_test, False),
+        ("dict_supplied", _dict_supplied_test, True),
+        ("dict_other_triple", _dict_other_triple_test, True),
+        ("dict_unset", _dict_unset_test, False),
+        ("single_label", _single_label_test, False),
+    ]:
+        test_rule(
+            name = test_name + "_test",
+            matches = matches,
+            target_under_test = ":optional_toolchain",
+        )
+        tests.append(":" + test_name + "_test")
+
     for test_name, test_rule, kwargs in [
         ("musl", _musl_test, {}),
         ("aarch64_musl", _aarch64_musl_test, {}),

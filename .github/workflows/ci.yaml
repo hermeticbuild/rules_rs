@@ -55,17 +55,17 @@ jobs:
           --build_metadata="COMMIT_STATUS_LABEL=Bazel ${{ matrix.bazel_version }} (${{ matrix.folder }}, ${{ matrix.os }})"
           //...
 
-      - name: Check an older Rust release without a library notice
+      - name: Check the oldest supported Rust release
         if: matrix.folder == 'test' && matrix.os == 'ubuntu-latest' && matrix.bazel_version == '9.x'
         env:
           USE_BAZEL_VERSION: ${{ matrix.bazel_version }}
         working-directory: test
         run: |
           bazel query --config=ci \
-            'deps(@rust_1_85_toolchains//...)' > /dev/null
+            'deps(@oldest_rust_toolchains//...)' > /dev/null
           bazel test --config=ci \
-            --build_metadata="COMMIT_STATUS_LABEL=Bazel ${{ matrix.bazel_version }} (${{ matrix.folder }}, ${{ matrix.os }}, Rust 1.85)" \
-            --extra_toolchains=@rust_1_85_toolchains//... //unversioned_path_dependency:unversioned_path_demo_test
+            --build_metadata="COMMIT_STATUS_LABEL=Bazel ${{ matrix.bazel_version }} (${{ matrix.folder }}, ${{ matrix.os }}, oldest Rust)" \
+            --extra_toolchains=@oldest_rust_toolchains//... //unversioned_path_dependency:unversioned_path_demo_test
 
   test_windows:
     strategy:
