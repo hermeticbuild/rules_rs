@@ -10,7 +10,7 @@ def declare_miri_toolchains(
         execs = SUPPORTED_EXEC_TRIPLES):
     version_key = sanitize_version(version)
     selected_target_triple = select({
-        "@rules_rs//rs/platforms/config:" + target_triple: target_triple
+        Label("//rs/platforms/config:" + target_triple): target_triple
         for target_triple in ALL_TARGET_TRIPLES
     })
     source_sysroot_name = "miri_sysroot_" + version_key
@@ -26,8 +26,8 @@ def declare_miri_toolchains(
         exec_triple = _parse_triple(triple)
         triple_suffix = exec_triple.system + "_" + exec_triple.arch
         exec_compatible_with = [
-            "@platforms//os:" + exec_triple.system,
-            "@platforms//cpu:" + exec_triple.arch,
+            Label("@platforms//os:" + exec_triple.system),
+            Label("@platforms//cpu:" + exec_triple.arch),
         ]
 
         miri_repo_label = "@miri_%s_%s//:" % (triple_suffix, version_key)
@@ -42,7 +42,7 @@ def declare_miri_toolchains(
         miri_sysroot_toolchain(
             name = sysroot_toolchain_name,
             rustc_srcs = rust_src_repo_label,
-            **toolchain_kwargs
+            **toolchain_kwargs,
         )
 
         host_source_sysroot_name = "%s_%s_miri_host_sysroot" % (triple_suffix, version_key)
@@ -56,19 +56,19 @@ def declare_miri_toolchains(
             name = toolchain_name,
             host_source_sysroot = host_source_sysroot_name,
             source_sysroot = source_sysroot_name,
-            **toolchain_kwargs
+            **toolchain_kwargs,
         )
 
         for target_triple in ALL_TARGET_TRIPLES:
             target_key = sanitize_triple(target_triple)
-            target_compatible_with = triple_to_rust_constraint_set(target_triple)
+            target_compatible_with = [Label(constraint) for constraint in triple_to_rust_constraint_set(target_triple)]
 
             native.toolchain(
                 name = "%s_to_%s_%s_miri_sysroot" % (triple_suffix, target_key, version_key),
                 exec_compatible_with = exec_compatible_with,
                 target_compatible_with = target_compatible_with,
                 toolchain = sysroot_toolchain_name,
-                toolchain_type = "@rules_rs//rs/experimental/miri:sysroot_toolchain_type",
+                toolchain_type = Label("//rs/experimental/miri:sysroot_toolchain_type"),
                 visibility = ["//visibility:public"],
             )
 
@@ -77,6 +77,6 @@ def declare_miri_toolchains(
                 exec_compatible_with = exec_compatible_with,
                 target_compatible_with = target_compatible_with,
                 toolchain = toolchain_name,
-                toolchain_type = "@rules_rs//rs/experimental/miri:toolchain_type",
+                toolchain_type = Label("//rs/experimental/miri:toolchain_type"),
                 visibility = ["//visibility:public"],
             )

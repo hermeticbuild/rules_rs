@@ -1,7 +1,7 @@
 load("@bazel_tools//tools/build_defs/repo:git_worker.bzl", "git_repo")
 load("@bazel_tools//tools/build_defs/repo:utils.bzl", "patch")
 load("@toml2json//toml:defs.bzl", "toml")
-load(":repository_utils.bzl", "cargo_build_file_values", "inherit_workspace_package_fields", "package_version", "spoke_repo_name")
+load(":repository_utils.bzl", "RUST_BINARY_BZL", "RUST_CRATE_BZL", "cargo_build_file_values", "inherit_workspace_package_fields", "package_version", "spoke_repo_name")
 
 def _render_label_list(labels):
     return ",\n        ".join(['"%s"' % label for label in sorted(labels)])
@@ -22,8 +22,8 @@ def _render_build_file(rctx, dest, additive_build_file_content, gen_binaries, wo
     )
 
     rctx.file(dest, """\
-load("@rules_rs//rs/private:rust_crate.bzl", "rust_crate")
-load("@rules_rs//rs:rust_binary.bzl", "rust_binary")
+load("{rust_crate_bzl}", "rust_crate")
+load("{rust_binary_bzl}", "rust_binary")
 load("{crate_bzl}", "crate")
 
 crate(
@@ -42,6 +42,8 @@ crate(
     ],
 )
 {additive_build_file_content}{package_metadata_bazel_additive_build_file_content}""".format(
+        rust_crate_bzl = RUST_CRATE_BZL,
+        rust_binary_bzl = RUST_BINARY_BZL,
         crate_bzl = "@%s//:crate.bzl" % spoke_repo_name(rctx.attr.hub_name, package["name"], package_version(package)),
         crate_name = cargo.values["crate_name"],
         crate_root = cargo.values["crate_root"],

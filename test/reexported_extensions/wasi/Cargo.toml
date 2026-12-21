@@ -1,0 +1,14 @@
+[package]
+name = "wasi_consumer"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[target.wasm32-wasip1.dependencies]
+cfg-if = "1.0.0"
+
+[target.wasm32-wasip2.dependencies]
+itoa = "1.0.15"

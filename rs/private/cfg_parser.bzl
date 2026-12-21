@@ -324,6 +324,19 @@ def _abi_from_env(env):
             return abi_piece
     return ""
 
+# Rust reports some targets' ABI as `target_abi` although the triple does not
+# spell it. PowerPC64 targets gained a named ELF ABI only in Rust 1.90, e.g.
+# https://github.com/rust-lang/rust/blob/1159e78c4/compiler/rustc_target/src/spec/targets/powerpc64le_unknown_linux_gnu.rs#L11
+# so older compilers report `target_abi = ""` for the other PowerPC64 triples.
+# Rust publishes the powerpc64-unknown-linux-musl standard library only from
+# 1.95.0, and every such release reports ELFv2:
+# https://github.com/rust-lang/rust/blob/31fca3adb/compiler/rustc_target/src/spec/targets/powerpc64_unknown_linux_musl.rs#L14
+# Older compilers that build its standard library from source report no ABI;
+# crate.from_cargo's target_abi_overrides covers them.
+_TARGET_ABIS = {
+    "powerpc64-unknown-linux-musl": "elfv2",
+}
+
 def _target_has_feature(ctx, feature):
     # x86_64 baseline implies SSE2.
     if feature == "sse2":
@@ -335,11 +348,13 @@ def _target_has_feature(ctx, feature):
 
     return False
 
-def triple_to_cfg_attrs(triple):
+def triple_to_cfg_attrs(triple, target_abi_overrides = {}):
     """Derives the `cfg` attributes of a target triple.
 
     Args:
         triple: The target triple, e.g. `x86_64-unknown-linux-gnu`.
+        target_abi_overrides: `target_abi` values keyed by triple, replacing
+            the derived value.
 
     Returns:
         A dict of `cfg` keys such as `target_os` to their values, the bare predicates such as
@@ -367,7 +382,7 @@ def triple_to_cfg_attrs(triple):
         "target_family": fam,
         "target_endian": endian,
         "target_pointer_width": width,
-        "target_abi": abi_part,
+        "target_abi": target_abi_overrides.get(triple, _TARGET_ABIS.get(triple, abi_part)),
 
         # convenience booleans for bare predicates
         "true": True,

@@ -1,8 +1,8 @@
-load(":repository_utils.bzl", "render_rust_crate_call", "rust_crate_attrs")
+load(":repository_utils.bzl", "RUST_CRATE_BZL", "render_rust_crate_call", "rust_crate_attrs")
 
 def _git_crate_metadata_repository_implementation(rctx):
     rctx.file("crate.bzl", """\
-load("@rules_rs//rs/private:rust_crate.bzl", "rust_crate")
+load("{rust_crate_bzl}", "rust_crate")
 load("@{hub_name}//:platforms.bzl", "RESOLVED_PLATFORMS")
 
 def crate(
@@ -18,6 +18,7 @@ def crate(
         license_expression,
         license_file):
 {rust_crate_call}""".format(
+        rust_crate_bzl = RUST_CRATE_BZL,
         hub_name = rctx.attr.hub_name,
         rust_crate_call = render_rust_crate_call(
             rctx.attr,

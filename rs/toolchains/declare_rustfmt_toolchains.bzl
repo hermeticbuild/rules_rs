@@ -9,7 +9,10 @@ def declare_rustfmt_toolchains(
         version,
         rustfmt_version,
         edition,
-        execs = SUPPORTED_EXEC_TRIPLES):
+        execs = SUPPORTED_EXEC_TRIPLES,
+        component_label = None):
+    if component_label == None:
+        component_label = rust_toolchain_component_label
     version_key = sanitize_version(version)
     rustfmt_version_key = sanitize_version(rustfmt_version)
     channel = rust_channel(version)
@@ -29,9 +32,9 @@ def declare_rustfmt_toolchains(
 
         rustfmt_toolchain(
             name = rustfmt_toolchain_name,
-            rustfmt = rust_toolchain_component_label("{}rustfmt_bin".format(rustfmt_repo_label)),
-            rustc = rust_toolchain_component_label("{}rustc".format(rustc_repo_label)),
-            rustc_lib = rust_toolchain_component_label("{}rustc_lib".format(rustfmt_repo_label)),
+            rustfmt = component_label("{}rustfmt_bin".format(rustfmt_repo_label)),
+            rustc = component_label("{}rustc".format(rustc_repo_label)),
+            rustc_lib = component_label("{}rustc_lib".format(rustfmt_repo_label)),
             visibility = ["//visibility:public"],
             tags = ["manual", "rust_version={}".format(version)],
         )
@@ -39,8 +42,8 @@ def declare_rustfmt_toolchains(
         native.toolchain(
             name = "{}_{}_rustfmt_{}".format(exec_triple.system, exec_triple.arch, version_key),
             exec_compatible_with = [
-                "@platforms//os:" + exec_triple.system,
-                "@platforms//cpu:" + exec_triple.arch,
+                Label("@platforms//os:" + exec_triple.system),
+                Label("@platforms//cpu:" + exec_triple.arch),
             ],
             target_compatible_with = [],
             target_settings = [

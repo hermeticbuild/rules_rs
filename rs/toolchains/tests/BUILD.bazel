@@ -2,10 +2,16 @@ load("@bazel_lib//:bzl_library.bzl", "bzl_library")
 load(":declare_rustc_toolchains_test.bzl", "declare_rustc_toolchains_test_suite")
 load(":declare_tool_toolchains_test.bzl", "declare_tool_toolchains_test_suite")
 
+exports_files(
+    ["custom-cargo"],
+    visibility = [":__subpackages__"],
+)
+
 filegroup(
     name = "custom_cargo",
     srcs = ["custom-cargo"],
     data = ["custom-cargo-version"],
+    visibility = [":__subpackages__"],
 )
 
 declare_rustc_toolchains_test_suite(name = "declare_rustc_toolchains_tests")
@@ -18,6 +24,7 @@ bzl_library(
     deps = [
         "//rs/toolchains:declare_rustc_toolchains",
         "@bazel_skylib//lib:unittest",
+        "@rust_toolchain_labels//:defs.bzl",
     ],
 )
 

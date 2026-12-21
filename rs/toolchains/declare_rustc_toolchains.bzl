@@ -3,20 +3,56 @@
 load("@rules_rust//cargo:cargo_toolchain.bzl", "cargo_toolchain")
 load("@rules_rust//rust:rust_toolchain.bzl", "rust_toolchain")
 load("@rules_rust//rust/platform:triple.bzl", _parse_triple = "triple")
-load("@rust_toolchain_labels//:defs.bzl", "rust_toolchain_component_label")
-load("//rs/platforms:triples.bzl", "ALL_TARGET_TRIPLES", "SUPPORTED_EXEC_TRIPLES", "SUPPORTED_TIER_3_TRIPLES")
+load("@rust_toolchain_labels//:defs.bzl", "rust_stdlib_target_triples", "rust_toolchain_component_label")
+load("//rs/platforms:triples.bzl", "ALL_TARGET_TRIPLES", "SEPARATELY_REGISTERED_TARGET_TRIPLES", "SUPPORTED_EXEC_TRIPLES", "SUPPORTED_TIER_3_TRIPLES")
 load("//rs/private:bpf_linker_repository.bzl", "bpf_linker_binary_name", "bpf_linker_repository_name")
 load("//rs/toolchains:toolchain_utils.bzl", "rust_channel", "sanitize_triple", "sanitize_version")
 
+def _config_setting(triple):
+    return Label("//rs/platforms/config:" + triple)
+
 def _rustc_flags_to_select(rustc_flags_by_triple):
     return select(
-        {"@rules_rs//rs/platforms/config:" + triple: flags for triple, flags in rustc_flags_by_triple.items()} |
+        {_config_setting(triple): flags for triple, flags in rustc_flags_by_triple.items()} |
         {"//conditions:default": []},
     )
 
-def _component(component, triple, default):
+def _component(component, triple, default, component_label):
     component = component.get(triple) if type(component) == "dict" else component
-    return component or rust_toolchain_component_label(default)
+    return component or component_label(default)
+
+def _default_target_triples(version, rust_std):
+    """Returns the default target triples for a declaration."""
+
+    # Include separately registered triples only with evidence of a standard
+    # library: the extension declared one for this version, or a rust_std
+    # dictionary supplies one. A single rust_std label says nothing about
+    # which triples it covers.
+    if rust_std and type(rust_std) != "dict":
+        supplied = {}
+        published = []
+    else:
+        supplied = rust_std or {}
+        published = rust_stdlib_target_triples(version) or []
+    return [
+        triple
+        for triple in ALL_TARGET_TRIPLES
+        if triple not in SEPARATELY_REGISTERED_TARGET_TRIPLES or supplied.get(triple) or triple in published
+    ]
+
+def _separate_registration_name(kind, toolchain_prefix, triple):
+    """Returns the name of a separate registration.
+
+    Registering a package with `:all` orders toolchains by name. Leading with
+    the kind (`cargo`, `rustc` or `~bootstrap`) groups each kind's
+    registrations and orders them by the key that follows, so Cargo and
+    rustc registrations list declarations in the same order. It also sorts
+    them after toolchains named `cargo` and `rustc` in the same package,
+    which they must not displace: `~` sorts after letters, so a `rustc`
+    toolchain without a bootstrapping constraint also stays ahead of the
+    bootstrap registrations.
+    """
+    return kind + "_" + toolchain_prefix + "_to_" + sanitize_triple(triple)
 
 def declare_rustc_toolchains(
         name,
@@ -25,7 +61,7 @@ def declare_rustc_toolchains(
         edition = "2021",
         rustc = None,
         exec_triples = SUPPORTED_EXEC_TRIPLES,
-        target_triples = ALL_TARGET_TRIPLES,
+        target_triples = None,
         extra_rustc_flags = {},
         extra_exec_rustc_flags = {},
         rust_doc = None,
@@ -36,7 +72,9 @@ def declare_rustc_toolchains(
         rust_objcopy = None,
         rust_lld = None,
         bpf_linker = None,
-        rust_std = None):
+        rust_std = None,
+        component_label = None,
+        rust_std_adapter = None):
     """Declares Rust compiler and Cargo toolchains from the same release.
 
     Register the generated toolchain targets before default toolchains when
@@ -49,8 +87,19 @@ def declare_rustc_toolchains(
       rustc: Optional compiler label or labels keyed by execution triple.
       exec_triples: Supported execution triples; defaults to compiler dictionary
         keys or all supported execution triples.
-      target_triples: Nonempty list of supported target triples; defaults to all
-        supported triples. Generated toolchains only match these target triples.
+      target_triples: Nonempty list of supported target triples. Generated
+        toolchains only match these target triples. Defaults to all supported
+        triples, except that powerpc64-unknown-linux-musl is included only
+        when the toolchains extension declares its standard library for this
+        version or a `rust_std` dictionary supplies it. Toolchains for
+        powerpc64-unknown-linux-musl are registered under their own names,
+        `<kind>_<name>_<os>_<arch>_<version>_to_powerpc64_unknown_linux_musl`
+        with `cargo`, `rustc` or `~bootstrap` as the kind. Registering a
+        package with `:all` orders them by the name after the kind, so Cargo
+        pairs with the compiler from its release, and after any toolchains
+        named `cargo` and `rustc` in that package, in bootstrapping
+        configurations too. The other generated toolchain names never match
+        it.
       extra_rustc_flags: Additional compiler flags keyed by target triple.
       extra_exec_rustc_flags: Additional compiler flags keyed by execution triple.
       rust_doc: Optional rustdoc label or labels keyed by execution triple.
@@ -63,9 +112,28 @@ def declare_rustc_toolchains(
         (`@platforms//os:none`) and wasm targets.
       bpf_linker: Optional bpf-linker label or labels keyed by execution triple.
       rust_std: Optional standard-library label or labels keyed by target triple.
+      component_label: Optional function that converts the label string of a
+        default component in the toolchains extension's repositories, such as
+        `@rust_stdlib_<triple>_<version>//:rust_std-<triple>`, to a `Label`.
+        Defaults to resolving it among the repositories of the toolchains
+        extension that rules_rs uses. The toolchain repositories an extension
+        generates pass `package_relative_label`, so their defaults resolve
+        among that extension's own repositories.
+      rust_std_adapter: Optional rule from `//rs/private:rust_std_adapter.bzl`
+        that converts standard libraries from another copy of rules_rust.
     """
+    if component_label == None:
+        component_label = rust_toolchain_component_label
+    if target_triples == None:
+        target_triples = _default_target_triples(version, rust_std)
+
+    # Deduplicate, preserving order: overlapping lists must not declare a
+    # separate registration twice.
+    target_triples = list({triple: None for triple in target_triples})
     if not target_triples:
         fail("target_triples must not be empty")
+    shared_target_triples = [triple for triple in target_triples if triple not in SEPARATELY_REGISTERED_TARGET_TRIPLES]
+    separate_target_triples = [triple for triple in target_triples if triple in SEPARATELY_REGISTERED_TARGET_TRIPLES]
 
     if type(rustc) == "dict":
         for exec_triple in rustc:
@@ -82,33 +150,43 @@ def declare_rustc_toolchains(
     source_stdlib_select = {}
     target_triple_select = {}
     for target_triple in target_triples:
-        config_label = "@rules_rs//rs/platforms/config:" + target_triple
+        config_label = _config_setting(target_triple)
         if target_triple in SUPPORTED_TIER_3_TRIPLES:
-            source_stdlib_select[config_label] = "@rules_rs//rs/private:empty_stdlib"
+            source_stdlib_select[config_label] = Label("//rs/private:empty_stdlib")
             default_rust_std = "@rustc_src_" + version_key + "//src:rust_std"
         else:
             default_rust_std = "@rust_stdlib_%s_%s//:rust_std-%s" % (sanitize_triple(target_triple), version_key, target_triple)
-        rust_std_select[config_label] = _component(rust_std, target_triple, default_rust_std)
+        rust_std_select[config_label] = _component(rust_std, target_triple, default_rust_std, component_label)
         target_triple_select[config_label] = target_triple
 
     target_triples_label = name + "_target_triples"
-    native.alias(
-        name = target_triples_label,
-        actual = select({config: config for config in target_triple_select} | {
-            # When no declared triple matches, this config_setting is false.
-            "//conditions:default": "@rules_rs//rs/platforms/config:" + target_triples[0],
-        }),
-    )
+    if shared_target_triples:
+        native.alias(
+            name = target_triples_label,
+            actual = select({
+                _config_setting(triple): _config_setting(triple)
+                for triple in shared_target_triples
+            } | {
+                # When no declared triple matches, this config_setting is false.
+                "//conditions:default": _config_setting(shared_target_triples[0]),
+            }),
+        )
 
     # Allow wildcard analysis outside target_triples. The target_settings on
     # each toolchain prevent these defaults from being used for compilation.
-    rust_std_select["//conditions:default"] = "@rules_rs//rs/private:empty_stdlib"
+    rust_std_select["//conditions:default"] = Label("//rs/private:empty_stdlib")
     target_triple_select["//conditions:default"] = target_triples[0]
 
-    native.alias(
-        name = rust_std_label,
-        actual = select(rust_std_select),
-    )
+    if rust_std_adapter:
+        rust_std_adapter(
+            name = rust_std_label,
+            rust_std = select(rust_std_select),
+        )
+    else:
+        native.alias(
+            name = rust_std_label,
+            actual = select(rust_std_select),
+        )
     toolchain_rust_std = rust_std_label
     if source_stdlib_select:
         # An alias defers triple matching until a source stdlib build.
@@ -118,17 +196,17 @@ def declare_rustc_toolchains(
             actual = select(source_stdlib_select | {"//conditions:default": rust_std_label}),
         )
         toolchain_rust_std = select({
-            "@rules_rs//rs/private:source_stdlib_building_enabled": source_stdlib_label,
+            Label("//rs/private:source_stdlib_building_enabled"): source_stdlib_label,
             "//conditions:default": rust_std_label,
         })
 
     dsymutil = select({
-        "@platforms//os:macos": "@llvm//tools:dsymutil",
-        "@platforms//os:ios": "@llvm//tools:dsymutil",
+        Label("@platforms//os:macos"): Label("@llvm//tools:dsymutil"),
+        Label("@platforms//os:ios"): Label("@llvm//tools:dsymutil"),
         "//conditions:default": None,
     })
 
-    target_settings = [target_triples_label, "@rules_rust//rust/toolchain/channel:" + channel]
+    channel_setting = "@rules_rust//rust/toolchain/channel:" + channel
     for triple in exec_triples:
         exec_triple = _parse_triple(triple)
         triple_suffix = exec_triple.system + "_" + exec_triple.arch
@@ -136,103 +214,109 @@ def declare_rustc_toolchains(
         rustc_repo_label = "@rustc_{}_{}//:".format(triple_suffix, version_key)
         cargo_repo_label = "@cargo_{}_{}//:".format(triple_suffix, version_key)
         clippy_repo_label = "@clippy_{}_{}//:".format(triple_suffix, version_key)
-        lld_label = _component(rust_lld, triple, rustc_repo_label + "rust-lld")
+        lld_label = _component(rust_lld, triple, rustc_repo_label + "rust-lld", component_label)
 
         toolchain_prefix = name + "_" + triple_suffix + "_" + version_key
         rust_toolchain_name = toolchain_prefix + "_rust_toolchain"
         exec_compatible_with = [
-            "@platforms//os:" + exec_triple.system,
-            "@platforms//cpu:" + exec_triple.arch,
+            Label("@platforms//os:" + exec_triple.system),
+            Label("@platforms//cpu:" + exec_triple.arch),
         ]
 
         cargo_toolchain(
             name = toolchain_prefix + "_cargo_toolchain",
-            cargo = _component(cargo, triple, cargo_repo_label + "cargo"),
+            cargo = _component(cargo, triple, cargo_repo_label + "cargo", component_label),
             channel = channel,
             iso_date = iso_date,
             tags = ["manual", "rust_version=" + version],
             version = base_version,
             visibility = ["//visibility:public"],
         )
-        native.toolchain(
-            name = toolchain_prefix + "_cargo",
-            exec_compatible_with = exec_compatible_with,
-            target_settings = target_settings,
-            toolchain = toolchain_prefix + "_cargo_toolchain",
-            toolchain_type = "@rules_rust//cargo:toolchain_type",
-            visibility = ["//visibility:public"],
-        )
+        cargo_registrations = [(toolchain_prefix + "_cargo", target_triples_label)] if shared_target_triples else []
+        cargo_registrations += [
+            (_separate_registration_name("cargo", toolchain_prefix, triple), _config_setting(triple))
+            for triple in separate_target_triples
+        ]
+        for registration_name, target_setting in cargo_registrations:
+            native.toolchain(
+                name = registration_name,
+                exec_compatible_with = exec_compatible_with,
+                target_settings = [target_setting, channel_setting],
+                toolchain = toolchain_prefix + "_cargo_toolchain",
+                toolchain_type = "@rules_rust//cargo:toolchain_type",
+                visibility = ["//visibility:public"],
+            )
 
         rust_toolchain_kwargs = dict(
-            rust_doc = _component(rust_doc, triple, rustc_repo_label + "rustdoc"),
-            rustc = _component(rustc, triple, rustc_repo_label + "rustc"),
+            rust_doc = _component(rust_doc, triple, rustc_repo_label + "rustdoc", component_label),
+            rustc = _component(rustc, triple, rustc_repo_label + "rustc", component_label),
             channel = channel,
             iso_date = iso_date,
             version = base_version,
-            clippy_driver = _component(clippy_driver, triple, clippy_repo_label + "clippy_driver_bin"),
-            cargo_clippy = _component(cargo_clippy, triple, clippy_repo_label + "cargo_clippy_bin"),
+            clippy_driver = _component(clippy_driver, triple, clippy_repo_label + "clippy_driver_bin", component_label),
+            cargo_clippy = _component(cargo_clippy, triple, clippy_repo_label + "cargo_clippy_bin", component_label),
             dlltool = select({
-                "@llvm//constraints/windows/abi:gnu": "@llvm//tools:llvm-dlltool",
+                Label("@llvm//constraints/windows/abi:gnu"): Label("@llvm//tools:llvm-dlltool"),
                 "//conditions:default": None,
             }),
-            llvm_cov = "@llvm//tools:llvm-cov",
-            llvm_profdata = "@llvm//tools:llvm-profdata",
+            llvm_cov = Label("@llvm//tools:llvm-cov"),
+            llvm_profdata = Label("@llvm//tools:llvm-profdata"),
             linker = select({
                 # Bare-metal targets link with the bundled rust-lld, as the Rust target specs do.
                 # The BPF toolchains below set their own linker.
-                "@platforms//os:uefi": lld_label,
-                "@platforms//os:none": lld_label,
-                "@platforms//cpu:wasm32": lld_label,
-                "@platforms//cpu:wasm64": lld_label,
+                Label("@platforms//os:uefi"): lld_label,
+                Label("@platforms//os:none"): lld_label,
+                Label("@platforms//cpu:wasm32"): lld_label,
+                Label("@platforms//cpu:wasm64"): lld_label,
                 "//conditions:default": None,
             }),
             linker_type = "direct",
-            rust_objcopy = _component(rust_objcopy, triple, rustc_repo_label + "rust-objcopy"),
-            rustc_lib = _component(rustc_lib, triple, rustc_repo_label + "rustc_lib"),
+            rust_objcopy = _component(rust_objcopy, triple, rustc_repo_label + "rust-objcopy", component_label),
+            rustc_lib = _component(rustc_lib, triple, rustc_repo_label + "rustc_lib", component_label),
             allocator_library = None,
             global_allocator_library = None,
             binary_ext = select({
-                "@rules_rs//rs/platforms/config:wasm32-unknown-emscripten": ".js",
-                "@platforms//cpu:wasm32": ".wasm",
-                "@platforms//cpu:wasm64": ".wasm",
-                "@platforms//os:emscripten": ".js",
-                "@platforms//os:uefi": ".efi",
-                "@platforms//os:windows": ".exe",
+                Label("//rs/platforms/config:wasm32-unknown-emscripten"): ".js",
+                Label("@platforms//cpu:wasm32"): ".wasm",
+                Label("@platforms//cpu:wasm64"): ".wasm",
+                Label("@platforms//os:emscripten"): ".js",
+                Label("@platforms//os:uefi"): ".efi",
+                Label("@platforms//os:windows"): ".exe",
                 "//conditions:default": "",
             }),
             staticlib_ext = select({
-                "@llvm//constraints/windows/abi:gnu": ".a",
-                "@llvm//constraints/windows/abi:gnullvm": ".a",
-                "@llvm//constraints/windows/abi:msvc": ".lib",
-                "@platforms//os:emscripten": ".js",
-                "@platforms//os:uefi": ".lib",
+                Label("@llvm//constraints/windows/abi:gnu"): ".a",
+                Label("@llvm//constraints/windows/abi:gnullvm"): ".a",
+                Label("@llvm//constraints/windows/abi:msvc"): ".lib",
+                Label("@platforms//os:emscripten"): ".js",
+                Label("@platforms//os:uefi"): ".lib",
                 "//conditions:default": ".a",
             }),
             dylib_ext = select({
-                "@rules_rs//rs/platforms/config:wasm32-unknown-emscripten": ".js",
-                "@platforms//cpu:wasm32": ".wasm",
-                "@platforms//cpu:wasm64": ".wasm",
-                "@platforms//os:android": ".so",
-                "@platforms//os:emscripten": ".js",
-                "@platforms//os:fuchsia": ".so",
-                "@platforms//os:ios": ".dylib",
-                "@platforms//os:macos": ".dylib",
-                "@platforms//os:nixos": ".so",
-                "@platforms//os:uefi": "",  # UEFI doesn't have dynamic linking
-                "@platforms//os:windows": ".dll",
+                Label("//rs/platforms/config:wasm32-unknown-emscripten"): ".js",
+                Label("@platforms//cpu:wasm32"): ".wasm",
+                Label("@platforms//cpu:wasm64"): ".wasm",
+                Label("@platforms//os:android"): ".so",
+                Label("@platforms//os:emscripten"): ".js",
+                Label("@platforms//os:fuchsia"): ".so",
+                Label("@platforms//os:ios"): ".dylib",
+                Label("@platforms//os:macos"): ".dylib",
+                Label("@platforms//os:nixos"): ".so",
+                Label("@platforms//os:uefi"): "",  # UEFI doesn't have dynamic linking
+                Label("@platforms//os:windows"): ".dll",
                 "//conditions:default": ".so",
             }),
             stdlib_linkflags = select({
-                "@platforms//os:android": ["-ldl", "-llog"],
-                "@platforms//os:freebsd": ["-lexecinfo", "-lpthread"],
-                "@platforms//os:macos": ["-lSystem"],
-                "@platforms//os:netbsd": ["-lpthread", "-lrt"],
-                "@platforms//os:nixos": ["-ldl", "-lpthread"],
-                "@platforms//os:openbsd": ["-lpthread"],
-                "@platforms//os:ios": ["-lSystem", "-lobjc", "-Wl,-framework,Security", "-Wl,-framework,Foundation", "-lresolv"],
-                "@llvm//constraints/windows/abi:gnu": ["-lws2_32", "-luserenv", "-lbcrypt", "-lntdll", "-lsynchronization"],
-                "@llvm//constraints/windows/abi:gnullvm": ["-lws2_32", "-luserenv", "-lbcrypt", "-lntdll", "-lsynchronization"],
-                "@llvm//constraints/windows/abi:msvc": [
+                Label("@platforms//os:android"): ["-ldl", "-llog"],
+                Label("@platforms//os:freebsd"): ["-lexecinfo", "-lpthread"],
+                Label("@platforms//os:macos"): ["-lSystem"],
+                Label("@platforms//os:netbsd"): ["-lpthread", "-lrt"],
+                Label("@platforms//os:nixos"): ["-ldl", "-lpthread"],
+                Label("@platforms//os:openbsd"): ["-lpthread"],
+                Label("@platforms//os:ios"): ["-lSystem", "-lobjc", "-Wl,-framework,Security", "-Wl,-framework,Foundation", "-lresolv"],
+                Label("@llvm//constraints/windows/abi:gnu"): ["-lws2_32", "-luserenv", "-lbcrypt", "-lntdll", "-lsynchronization"],
+                Label("@llvm//constraints/windows/abi:gnullvm"): ["-lws2_32", "-luserenv", "-lbcrypt", "-lntdll", "-lsynchronization"],
+                Label("@llvm//constraints/windows/abi:msvc"): [
                     "advapi32.lib",
                     "ws2_32.lib",
                     "userenv.lib",
@@ -252,7 +336,7 @@ def declare_rustc_toolchains(
         # Keep linker_preference unset for ordinary targets. An explicit
         # "cc" requires a C/C++ toolchain even during analysis.
         bpf_kwargs = dict(
-            linker = _component(bpf_linker, triple, "@%s//:%s" % (bpf_linker_repository_name(triple), bpf_linker_binary_name(triple))),
+            linker = _component(bpf_linker, triple, "@%s//:%s" % (bpf_linker_repository_name(triple), bpf_linker_binary_name(triple)), component_label),
             linker_preference = "rust",
         )
         uefi_kwargs = dict(
@@ -285,22 +369,35 @@ def declare_rustc_toolchains(
                 dsymutil = dsymutil if target_kind == "non_bpf" and not bootstrapping else None,
                 process_wrapper = "@rules_rust//util/process_wrapper" + (":bootstrap_process_wrapper" if bootstrapping else ""),
                 rust_std = rust_std_label if bootstrapping else toolchain_rust_std,
-                **(rust_toolchain_kwargs | overrides)
+                **(rust_toolchain_kwargs | overrides),
             )
-            native.toolchain(
-                name = name + "_{}_{}_to_{}_targets_{}{}".format(
+            registrations = [(
+                name + "_{}_{}_to_{}_targets_{}{}".format(
                     exec_triple.system,
                     exec_triple.arch,
                     target_kind,
                     version_key,
                     bootstrap_suffix,
                 ),
-                exec_compatible_with = exec_compatible_with,
-                target_settings = target_settings + [
-                    "@rules_rs//rs/toolchains:" + target_kind + "_targets",
-                    bootstrap_setting,
-                ],
-                toolchain = toolchain_name,
-                toolchain_type = "@rules_rust//rust:toolchain_type",
-                visibility = ["//visibility:public"],
-            )
+                target_triples_label,
+            )] if shared_target_triples else []
+            if target_kind == "non_bpf":
+                # Separately registered triples are all ordinary targets.
+                registrations += [
+                    (_separate_registration_name("~bootstrap" if bootstrapping else "rustc", toolchain_prefix, triple), _config_setting(triple))
+                    for triple in separate_target_triples
+                ]
+            for registration_name, target_setting in registrations:
+                native.toolchain(
+                    name = registration_name,
+                    exec_compatible_with = exec_compatible_with,
+                    target_settings = [
+                        target_setting,
+                        channel_setting,
+                        Label("//rs/toolchains:" + target_kind + "_targets"),
+                        bootstrap_setting,
+                    ],
+                    toolchain = toolchain_name,
+                    toolchain_type = "@rules_rust//rust:toolchain_type",
+                    visibility = ["//visibility:public"],
+                )

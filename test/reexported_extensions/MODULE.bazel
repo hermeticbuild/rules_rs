@@ -1,0 +1,50 @@
+# A module that re-exports rules_rs's extensions, as another module might.
+# It sees rules_rs under another name and has its own copy of rules_rust, with
+# the dependencies that copy needs, but not every dependency of rules_rs. The
+# repositories its re-exported extensions generate see the same mapping.
+
+module(name = "reexported_extensions")
+
+bazel_dep(name = "apple_support", version = "1.24.1")
+bazel_dep(name = "bazel_features", version = "1.57.0")
+bazel_dep(name = "bazel_lib", version = "3.0.0")
+bazel_dep(name = "bazel_skylib", version = "1.4.1")
+bazel_dep(name = "llvm", version = "0.8.18")
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "rules_cc", version = "0.2.8")
+bazel_dep(name = "rules_proto", version = "7.1.0")
+bazel_dep(name = "rules_python", version = "1.6.3")
+bazel_dep(name = "rules_rs", version = "0.0.0", repo_name = "rules_rs_by_another_name")
+
+rules_rust = use_extension("//:extensions.bzl", "rules_rust")
+use_repo(rules_rust, "rules_rust")
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_archive(
+    name = "rules_rust_tinyjson",
+    build_file = "@rules_rust//util/process_wrapper:BUILD.tinyjson.bazel",
+    sha256 = "9ab95735ea2c8fd51154d01e39cf13912a78071c2d89abc49a7ef102a7dd725a",
+    strip_prefix = "tinyjson-2.5.1",
+    type = "tar.gz",
+    url = "https://static.crates.io/crates/tinyjson/tinyjson-2.5.1.crate",
+)
+
+# A consumer of rules_rs's crate extension, with legacy rules_rust platforms,
+# whose selects must use this module's copy of rules_rust.
+crate = use_extension("@rules_rs_by_another_name//rs:extensions.bzl", "crate")
+crate.from_cargo(
+    name = "wasi_crates",
+    cargo_lock = "//wasi:Cargo.lock",
+    cargo_toml = "//wasi:Cargo.toml",
+    incompatible_no_root_alias_targets = True,
+    platform_triples = [
+        "wasm32-wasip1",
+        "wasm32-wasip2",
+    ],
+    use_legacy_rules_rust_platforms = True,
+)
+use_repo(crate, "wasi_crates")
+
+toolchains = use_extension("//:extensions.bzl", "toolchains")
+use_repo(toolchains, rust_stdlib = "rust_stdlib_x86_64_unknown_linux_gnu_1_96_1")

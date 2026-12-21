@@ -1,0 +1,133 @@
+load("@reexported_crates//reexported_crates:data.bzl", "all_crate_deps")
+load("@reexported_extensions//:defs.bzl", "RUST_STDLIB", reexported_rust_binary = "rust_binary")
+load("@reexported_extensions//wasi:wasi_test.bzl", "wasip2_deps_test")
+load("@rules_rs//rs:rust_binary.bzl", "rust_binary")
+load("@rules_rs//rs:rust_test.bzl", "rust_test")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load(":reexported_toolchains_test.bzl", "input_repos_test", "reexported_toolchains_binary", "resolved_rustfmt", "stdlib_owner_test", "stdlib_provider_test")
+
+# Toolchains from a toolchains extension that another module re-exports build
+# with that module's own copy of rules_rust, from the archives the extension
+# declares. The rules of the copy rules_rs uses keep their own toolchains.
+reexported_rust_binary(
+    name = "hello",
+    srcs = ["main.rs"],
+    tags = ["manual"],
+)
+
+reexported_toolchains_binary(
+    name = "hello_reexported",
+    binary = ":hello",
+    tags = ["manual"],
+)
+
+input_repos_test(
+    name = "hello_reexported_inputs_test",
+    expected_prefixes = [
+        "reexported_extensions++rules_rust+rules_rust",
+        "reexported_extensions++toolchains+rust_stdlib_",
+    ],
+    target_under_test = ":hello_reexported",
+    unexpected_prefixes = [
+        "rules_rs++rules_rust+",
+        "rules_rs++toolchains+",
+    ],
+)
+
+sh_test(
+    name = "hello_reexported_test",
+    srcs = ["hello_reexported_test.sh"],
+    args = ["$(rlocationpath :hello_reexported)"],
+    data = [":hello_reexported"],
+    deps = ["@bazel_tools//tools/bash/runfiles"],
+)
+
+rust_binary(
+    name = "hello_primary",
+    srcs = ["main.rs"],
+    tags = ["manual"],
+)
+
+reexported_toolchains_binary(
+    name = "hello_primary_with_reexported_toolchains",
+    binary = ":hello_primary",
+    tags = ["manual"],
+)
+
+input_repos_test(
+    name = "hello_primary_inputs_test",
+    expected_prefixes = ["rules_rs++rules_rust+rules_rust"],
+    target_under_test = ":hello_primary_with_reexported_toolchains",
+    unexpected_prefixes = ["reexported_extensions+"],
+)
+
+# The re-exporting module can also pass the standard library to toolchains it
+# declares with its own rules_rust.
+stdlib_provider_test(
+    name = "stdlib_provider_test",
+    target_under_test = RUST_STDLIB,
+)
+
+# The toolchains rules_rs uses itself take the standard library's public target
+# as is: consumers export it from shared libraries, and vendored repositories
+# declare no other.
+stdlib_owner_test(name = "stdlib_owner_test")
+
+resolved_rustfmt(
+    name = "rustfmt_unwrapped",
+    tags = ["manual"],
+)
+
+reexported_toolchains_binary(
+    name = "rustfmt",
+    binary = ":rustfmt_unwrapped",
+    tags = ["manual"],
+)
+
+input_repos_test(
+    name = "rustfmt_inputs_test",
+    expected_prefixes = ["reexported_extensions++toolchains+rustfmt_"],
+    target_under_test = ":rustfmt",
+    unexpected_prefixes = ["rules_rs++toolchains+"],
+)
+
+# Crates from a crate extension that another module re-exports, and that sees
+# rules_rs under another name, load and build.
+rust_test(
+    name = "reexported_crates_test",
+    srcs = ["lib.rs"],
+    deps = all_crate_deps(normal = True),
+)
+
+# The toolchains build a tier 3 triple's standard library from the source
+# archive that extension declares, and use no other prebuilt standard library.
+reexported_toolchains_binary(
+    name = "hello_reexported_wasm64",
+    binary = ":hello",
+    platform = "@rules_rs//rs/platforms:wasm64-unknown-unknown",
+    tags = ["manual"],
+)
+
+input_repos_test(
+    name = "hello_reexported_wasm64_inputs_test",
+    expected_prefixes = ["reexported_extensions++toolchains+rustc_src_"],
+    target_under_test = ":hello_reexported_wasm64",
+    unexpected_prefixes = [
+        "reexported_extensions++toolchains+rust_stdlib_",
+        "rules_rs++toolchains+",
+    ],
+)
+
+# A consumer with its own rules_rust selects crate dependencies with that
+# copy's legacy platform settings. The consumer and its platform live in the
+# nested module, but the test lives here: Bazel can't launch a test from
+# another module without a runfiles tree.
+wasip2_deps_test(
+    name = "wasip2_deps_test",
+    target_under_test = "@reexported_extensions//wasi:selected_deps",
+)
+
+test_suite(
+    name = "wasi_tests",
+    tests = [":wasip2_deps_test"],
+)

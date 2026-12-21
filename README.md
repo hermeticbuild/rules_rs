@@ -66,6 +66,8 @@ use_repo(crate, "crates")
 
 `platform_triples` should include every exec and target triple that can participate in the build. For the common case, include the host triples you use locally and in CI plus the target triples you build for.
 
+Dependencies conditional on `cfg(target_abi = ...)` resolve against a default ABI that rules_rs derives from each triple, not against what your compiler reports; for example, Rust 1.90 and later report `"elfv2"` for `powerpc64le-unknown-linux-gnu`, where rules_rs keeps `""`. If you depend on one, compare it with `rustc --print cfg --target <triple>`, and set any difference with `target_abi_overrides`; for example, Rust releases before 1.90 report `target_abi = ""` for `powerpc64-unknown-linux-musl`, which rules_rs derives as `"elfv2"`, so they need `target_abi_overrides = {"powerpc64-unknown-linux-musl": ""}`.
+
 To package the Rust standard library's copyright notices alongside a binary, add
 `@default_rust_toolchains//:library_notice` to the packaging rule's inputs.
 It supplies the selected Rust release's `COPYRIGHT-library.html` on every target
@@ -355,8 +357,14 @@ declare_rustc_toolchains(
 
 A `rustc` dictionary selects execution triples automatically. A single compiler
 label can instead be combined with `exec_triples`. Use `target_triples` to limit
-supported target platforms. Omit `rustc` to use the generated compiler while
-overriding another component.
+supported target platforms. By default, the toolchains match
+`powerpc64-unknown-linux-musl` only when the release publishes its standard
+library (Rust 1.95.0 and later) or a `rust_std` dictionary supplies one. Its
+toolchains have their own names, starting with `cargo_`, `rustc_` or
+`~bootstrap_` and ending in `_<version>_to_powerpc64_unknown_linux_musl`;
+register them too when registering generated toolchains by name, as `:all`
+does. Omit `rustc` to use the generated compiler
+while overriding another component.
 
 Register the custom package in `MODULE.bazel` to select both Rust and Cargo
 for the declared execution and target triples.

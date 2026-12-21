@@ -1,7 +1,9 @@
 """Module extension that provisions the rules_rust_pyo3 repository."""
 
+load("//rs/private:canonical_labels.bzl", "canonicalize_labels")
+
 def _rules_rust_pyo3_repo_impl(rctx):
-    rctx.file("BUILD.bazel", """\
+    rctx.file("BUILD.bazel", canonicalize_labels("""\
 load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
 load("@rules_rust//extensions/pyo3/private:pyo3_toolchain.bzl", "current_pyo3_toolchain")
 
@@ -32,9 +34,9 @@ bzl_library(
         "@rules_rust//extensions/pyo3:bzl_lib",
     ],
 )
-""")
+"""))
 
-    rctx.file("defs.bzl", """\
+    rctx.file("defs.bzl", canonicalize_labels("""\
 load(
     "@rules_rust//extensions/pyo3:defs.bzl",
     _pyo3_extension = "pyo3_extension",
@@ -45,9 +47,9 @@ load(
 pyo3_extension = _pyo3_extension
 pyo3_toolchain = _pyo3_toolchain
 rust_pyo3_toolchain = _rust_pyo3_toolchain
-""")
+"""))
 
-    rctx.file("private/BUILD.bazel", """\
+    rctx.file("private/BUILD.bazel", canonicalize_labels("""\
 package(default_visibility = ["//visibility:public"])
 
 alias(
@@ -69,9 +71,9 @@ alias(
     name = "stubgen",
     actual = "@rules_rs//rs/private/pyo3:stubgen",
 )
-""")
+"""))
 
-    rctx.file("settings/BUILD.bazel", """\
+    rctx.file("settings/BUILD.bazel", canonicalize_labels("""\
 load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")
 
 package(default_visibility = ["//visibility:public"])
@@ -80,9 +82,9 @@ bool_flag(
     name = "experimental_stubgen",
     build_setting_default = True,
 )
-""")
+"""))
 
-    rctx.file("toolchains/BUILD.bazel", """\
+    rctx.file("toolchains/BUILD.bazel", canonicalize_labels("""\
 load("@rules_rust//extensions/pyo3:defs.bzl", "pyo3_toolchain")
 
 package(default_visibility = ["//visibility:public"])
@@ -102,7 +104,7 @@ toolchain(
     toolchain = "@rules_rs//rs/private/pyo3:rust_pyo3_toolchain",
     toolchain_type = "@rules_rust//extensions/pyo3:rust_toolchain_type",
 )
-""")
+"""))
 
     return rctx.repo_metadata(reproducible = True)
 

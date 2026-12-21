@@ -34,8 +34,8 @@ def shared_and_per_platform(platform_items, use_legacy_rules_rust_platforms):
 def render_string_list(items):
     return ",\n            ".join(['"%s"' % item for item in sorted(items)])
 
-def cargo_platforms(triples):
-    attrs = {triple: triple_to_cfg_attrs(triple) for triple in triples}
+def cargo_platforms(triples, target_abi_overrides = {}):
+    attrs = {triple: triple_to_cfg_attrs(triple, target_abi_overrides) for triple in triples}
     bits = {}
     bit = 1
     for triple in attrs:

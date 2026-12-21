@@ -138,6 +138,25 @@ def _cfg_parser_smoke_test_impl(ctx):
     results = cfg_matches_expr_for_triples(_cfg('feature = "serde"'), triples)
     asserts.equals(env, results.matches, [])
 
+    # Cargo dependencies can select the ELFv2 ABI of powerpc64-unknown-linux-musl,
+    # which every Rust release that publishes its standard library reports.
+    # Rust reports no ABI for the other PowerPC64 triples before 1.90, so they
+    # keep matching `target_abi = ""`.
+    ppc64_triples = [
+        "powerpc64-unknown-linux-gnu",
+        "powerpc64-unknown-linux-musl",
+        "powerpc64le-unknown-linux-gnu",
+        "powerpc64le-unknown-linux-musl",
+    ]
+    results = cfg_matches_expr_for_triples(_cfg('target_abi = "elfv2"'), ppc64_triples + [linux_gnu])
+    asserts.equals(env, results.matches, ["powerpc64-unknown-linux-musl"])
+    results = cfg_matches_expr_for_triples(_cfg('target_abi = ""'), ppc64_triples)
+    asserts.equals(env, results.matches, [
+        "powerpc64-unknown-linux-gnu",
+        "powerpc64le-unknown-linux-gnu",
+        "powerpc64le-unknown-linux-musl",
+    ])
+
     info = cfg_matches_expr_for_cfg_attrs(
         _cfg('all(feature = "serde", target_feature = "sse2")'),
         [triple_to_cfg_attrs(linux_gnu)],

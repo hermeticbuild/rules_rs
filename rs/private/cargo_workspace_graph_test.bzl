@@ -1,5 +1,5 @@
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load(":cargo_workspace_graph.bzl", "cargo_platforms", "cargo_toml_dependencies", "cargo_toml_fact", "locked_dependency_versions", "new_feature_resolutions", "resolve_cargo_workspace_members", "resolve_package_facts", "select_dependency_version", "split_lockfile_packages")
+load(":cargo_workspace_graph.bzl", "cargo_platforms", "cargo_toml_dependencies", "cargo_toml_fact", "locked_dependency_versions", "new_feature_resolutions", "resolve_cargo_workspace_members", "resolve_package_facts", "select_dependency_version", "shared_and_per_platform", "split_lockfile_packages")
 load(":resolver.bzl", "resolve")
 
 def _select_dependency_version_uses_package_name_impl(ctx):
@@ -322,7 +322,7 @@ def _platform_bits_impl(ctx):
 
 platform_bits_test = unittest.make(_platform_bits_impl)
 
-def _resolve_codec_dependency(triples, dependency, features, crate_features_select, crate_features = []):
+def _resolve_codec_dependency(triples, dependency, features, crate_features_select, crate_features = [], target_abi_overrides = {}):
     packages = [{"name": "codec", "version": "1"}, {"name": "consumer", "version": "1"}]
     resolved = resolve_package_facts(packages, {
         "codec-1": {},
@@ -335,10 +335,56 @@ def _resolve_codec_dependency(triples, dependency, features, crate_features_sele
         workspace_members = [],
         package_resolution = resolved,
         annotations = {"consumer": {"*": struct(crate_features = crate_features, crate_features_select = crate_features_select)}},
-        platforms = cargo_platforms(triples),
+        platforms = cargo_platforms(triples, target_abi_overrides),
         materialize_workspace_members = False,
     )
     return packages[0]["feature_resolutions"], packages[1]["feature_resolutions"]
+
+def _target_abi_overrides_impl(ctx):
+    env = unittest.begin(ctx)
+    ppc64_musl = "powerpc64-unknown-linux-musl"
+    for overrides, elfv2_deps, unnamed_deps in [
+        # Rust releases that publish this standard library report ELFv2.
+        ({}, ["//codec-1"], []),
+        # Older compilers build it from source and report no ABI.
+        ({ppc64_musl: ""}, [], ["//codec-1"]),
+    ]:
+        for target, want in [('cfg(target_abi = "elfv2")', elfv2_deps), ('cfg(target_abi = "")', unnamed_deps)]:
+            _, consumer = _resolve_codec_dependency(
+                [ppc64_musl],
+                dependency = {"name": "codec", "target": target},
+                features = {},
+                crate_features_select = {},
+                target_abi_overrides = overrides,
+            )
+            asserts.equals(env, want, consumer.deps[ppc64_musl], "%s with %s" % (target, overrides))
+    return unittest.end(env)
+
+target_abi_overrides_test = unittest.make(_target_abi_overrides_impl)
+
+def _legacy_platform_labels_impl(ctx):
+    env = unittest.begin(ctx)
+    _, per_platform = shared_and_per_platform({
+        "x86_64-unknown-linux-musl": ["//musl-1"],
+        "armv7-unknown-linux-musleabihf": ["//armv7-1"],
+        # rules_rust declares no powerpc64-unknown-linux-gnu config setting.
+        "powerpc64-unknown-linux-musl": ["//codec-1"],
+        # rules_rs declares no config settings for these rules_rust aliases.
+        "wasm32-wasi": ["//wasi-1"],
+        "aarch64-fuchsia": ["//fuchsia-1"],
+        "x86_64-fuchsia": ["//fuchsia-2"],
+    }, use_legacy_rules_rust_platforms = True)
+    asserts.equals(env, {
+        "@rules_rust//rust/platform:x86_64-unknown-linux-gnu": ["//musl-1"],
+        "@rules_rust//rust/platform:armv7-unknown-linux-gnueabihf": ["//armv7-1"],
+        str(Label("//rs/platforms/config:powerpc64-unknown-linux-musl")): ["//codec-1"],
+        "@rules_rust//rust/platform:wasm32-wasi": ["//wasi-1"],
+        "@rules_rust//rust/platform:aarch64-fuchsia": ["//fuchsia-1"],
+        "@rules_rust//rust/platform:x86_64-fuchsia": ["//fuchsia-2"],
+    }, per_platform)
+    return unittest.end(env)
+
+legacy_platform_labels_test = unittest.make(_legacy_platform_labels_impl)
 
 def _late_optional_feature_impl(ctx):
     env = unittest.begin(ctx)
@@ -541,6 +587,8 @@ def cargo_workspace_graph_tests():
         "cargo_workspace_graph_tests",
         target_build_dependencies_test,
         platform_bits_test,
+        target_abi_overrides_test,
+        legacy_platform_labels_test,
         late_optional_feature_test,
         negated_feature_cfg_order_test,
         cargo_toml_dependencies_handles_workspace_inheritance_test,

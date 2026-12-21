@@ -20,6 +20,7 @@ load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cc_toolchain", "use_cc_toolcha
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("//rs/private:bindgen.bzl", "CLANG_PARAMETER_FLAGS", "normalize_msvc_compile_flags")
+load("//rs/private:canonical_labels.bzl", "canonicalize_labels")
 load("//rs/toolchains:declare_bindgen_toolchains.bzl", "BINDGEN_PREBUILTS", "bindgen_binary_name")
 
 _BINDGEN_TOOLCHAIN_TYPE = Label("//rs:bindgen_toolchain_type")
@@ -164,11 +165,11 @@ rust_bindgen = rule(
 def _rules_rust_bindgen_repo_impl(rctx):
     rctx.file(
         "BUILD.bazel",
-        """\
+        canonicalize_labels("""\
 load("@rules_rs//rs/toolchains:declare_bindgen_toolchains.bzl", "declare_bindgen_toolchains")
 
 declare_bindgen_toolchains()
-""",
+"""),
     )
     return rctx.repo_metadata(reproducible = True)
 

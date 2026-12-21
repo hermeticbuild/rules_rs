@@ -14,7 +14,7 @@ load(
     "split_lockfile_packages",
     "workspace_dep_data",
 )
-load("//rs/private:repository_utils.bzl", "cargo_build_file_values", "inherit_workspace_package_fields", "render_rust_crate_call")
+load("//rs/private:repository_utils.bzl", "RUST_CRATE_BZL", "cargo_build_file_values", "inherit_workspace_package_fields", "render_rust_crate_call")
 load("//rs/private:rust_repository_utils.bzl", "RUST_SRC_REPOSITORY_ATTR", "download_rust_src", "rustc_src_archive")
 
 _SOURCE_ROOT = "src"
@@ -164,10 +164,11 @@ def _cargo_build_values(rctx, bazel_package, workspace_cargo_toml, target_name):
 
 def _render_crate_build_file(crate_attr, cargo):
     return """\
-load("@rules_rs//rs/private:rust_crate.bzl", "rust_crate")
+load("{rust_crate_bzl}", "rust_crate")
 load("//{source_root}:platforms.bzl", "RESOLVED_PLATFORMS")
 
 {srcs_filegroup}{rust_crate_call}{package_metadata_bazel_additive_build_file_content}""".format(
+        rust_crate_bzl = RUST_CRATE_BZL,
         source_root = _SOURCE_ROOT,
         srcs_filegroup = _srcs_filegroup(),
         rust_crate_call = render_rust_crate_call(
@@ -197,12 +198,14 @@ def _workspace_cargo_metadata(cargo_metadata):
         ],
     }
 
+_SOURCE_STDLIB_BZL = str(Label("//rs/private:source_stdlib.bzl"))
+
 def _rustc_src_repository_impl(rctx):
     download_rust_src(rctx, rustc_src_archive(rctx.attr.version, rctx.attr.iso_date), output = _SOURCE_ROOT)
 
     root_build = [
         """\
-load("@rules_rs//rs/private:source_stdlib.bzl", "source_stdlib")
+load("{source_stdlib_bzl}", "source_stdlib")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -212,16 +215,20 @@ source_stdlib(
         "alloc",
         "compiler_builtins",
         "core",
-    ] + select({
-        "@rules_rs//rs/platforms/config:bpfeb-unknown-none": [],
-        "@rules_rs//rs/platforms/config:bpfel-unknown-none": [],
+    ] + select({{
+        "{bpfeb}": [],
+        "{bpfel}": [],
         "//conditions:default": [
             "panic_abort",
             "std",
         ],
-    }),
+    }}),
 )
-""",
+""".format(
+            source_stdlib_bzl = _SOURCE_STDLIB_BZL,
+            bpfeb = platform_label("bpfeb-unknown-none", False),
+            bpfel = platform_label("bpfel-unknown-none", False),
+        ),
     ]
     rustc_srcs = _generate_source_stdlib_build_files(rctx, root_build)
     root_build.extend([

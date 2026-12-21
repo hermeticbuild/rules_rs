@@ -1,0 +1,22 @@
+# A consumer package registered with `:all` that pairs Cargo and rustc
+# toolchains, registered as `cargo` and `rustc`, with a generated declaration
+# whose name sorts between theirs.
+load("//rs/toolchains/tests:declare_rustc_toolchains_test.bzl", "declare_vendored_toolchains")
+
+toolchain(
+    name = "cargo",
+    toolchain = "//rs/toolchains/tests:opaque_linux_x86_64_1_85_0_cargo_toolchain",
+    toolchain_type = "@rules_rust//cargo:toolchain_type",
+)
+
+toolchain(
+    name = "rustc",
+    toolchain = "//rs/toolchains/tests:opaque_linux_x86_64_1_85_0_rust_toolchain",
+    toolchain_type = "@rules_rust//rust:toolchain_type",
+)
+
+declare_vendored_toolchains(
+    name = "custom",
+    rust_std = {"powerpc64-unknown-linux-musl": "//rs/private:empty_stdlib"},
+    version = "1.96.1",
+)

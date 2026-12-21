@@ -225,6 +225,16 @@ bzl_library(
 )
 
 bzl_library(
+    name = "rust_std_adapter",
+    srcs = ["rust_std_adapter.bzl"],
+    visibility = ["//rs:__subpackages__"],
+    deps = [
+        "@rules_cc//cc/common",
+        "@rules_rust//rust:bzl_lib",
+    ],
+)
+
+bzl_library(
     name = "source_stdlib",
     srcs = ["source_stdlib.bzl"],
     visibility = ["//rs:__subpackages__"],
@@ -267,7 +277,10 @@ bzl_library(
     name = "rustfmt_repository",
     srcs = ["rustfmt_repository.bzl"],
     visibility = ["//rs:__subpackages__"],
-    deps = [":rust_repository_utils"],
+    deps = [
+        ":canonical_labels",
+        ":rust_repository_utils",
+    ],
 )
 
 bzl_library(
@@ -329,6 +342,7 @@ bzl_library(
     srcs = ["toolchains_repository.bzl"],
     visibility = ["//rs:__subpackages__"],
     deps = [
+        "//rs/private:rust_std_adapter",
         "//rs/toolchains:declare_rust_analyzer_toolchains",
         "//rs/toolchains:declare_rustc_toolchains",
         "//rs/toolchains:declare_rustfmt_toolchains",
@@ -373,7 +387,16 @@ bzl_library(
     name = "annotations",
     srcs = ["annotations.bzl"],
     visibility = ["//rs:__subpackages__"],
-    deps = ["@bazel_skylib//lib:structs"],
+    deps = [
+        ":canonical_labels",
+        "@bazel_skylib//lib:structs",
+    ],
+)
+
+bzl_library(
+    name = "canonical_labels",
+    srcs = ["canonical_labels.bzl"],
+    visibility = ["//rs:__subpackages__"],
 )
 
 bzl_library(
@@ -407,6 +430,10 @@ bzl_library(
     name = "select_utils",
     srcs = ["select_utils.bzl"],
     visibility = ["//rs:__subpackages__"],
+    deps = [
+        "//rs/platforms:triples",
+        "@rules_rust//rust/platform:bzl_lib",
+    ],
 )
 
 bzl_library(

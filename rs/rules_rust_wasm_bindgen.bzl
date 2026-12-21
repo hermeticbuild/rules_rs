@@ -1,7 +1,9 @@
 """Module extension that provisions the rules_rust_wasm_bindgen repository."""
 
+load("//rs/private:canonical_labels.bzl", "canonicalize_labels")
+
 def _rules_rust_wasm_bindgen_repo_impl(rctx):
-    rctx.file("BUILD.bazel", """\
+    rctx.file("BUILD.bazel", canonicalize_labels("""\
 load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
 
 package(default_visibility = ["//visibility:public"])
@@ -32,9 +34,9 @@ bzl_library(
         "@rules_rust//extensions/wasm_bindgen:bzl_lib",
     ],
 )
-""")
+"""))
 
-    rctx.file("defs.bzl", """\
+    rctx.file("defs.bzl", canonicalize_labels("""\
 load(
     "@rules_rust//extensions/wasm_bindgen:defs.bzl",
     _RustWasmBindgenInfo = "RustWasmBindgenInfo",
@@ -47,13 +49,13 @@ rust_wasm_bindgen = _rust_wasm_bindgen
 rust_wasm_bindgen_test = _rust_wasm_bindgen_test
 rust_wasm_bindgen_toolchain = _rust_wasm_bindgen_toolchain
 RustWasmBindgenInfo = _RustWasmBindgenInfo
-""")
+"""))
 
-    rctx.file("providers.bzl", """\
+    rctx.file("providers.bzl", canonicalize_labels("""\
 load("@rules_rust//extensions/wasm_bindgen:providers.bzl", _RustWasmBindgenInfo = "RustWasmBindgenInfo")
 
 RustWasmBindgenInfo = _RustWasmBindgenInfo
-""")
+"""))
 
     return rctx.repo_metadata(reproducible = True)
 

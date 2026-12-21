@@ -1,4 +1,5 @@
 load("@bazel_skylib//lib:structs.bzl", "structs")
+load(":canonical_labels.bzl", "canonicalize_labels")
 
 def _crate_annotation(
         additive_build_file = None,
@@ -82,7 +83,7 @@ def _crate_annotation(
 
 _DEFAULT_CRATE_ANNOTATION = _crate_annotation()
 
-_WINDOWS_GNULLVM_ADDITIVE_BUILD_FILE_CONTENT = """
+_WINDOWS_GNULLVM_ADDITIVE_BUILD_FILE_CONTENT = canonicalize_labels("""
 load("@rules_cc//cc:defs.bzl", "cc_import")
 
 cc_import(
@@ -90,7 +91,7 @@ cc_import(
     static_library = glob(["lib/*.a"])[0],
     visibility = ["//visibility:public"],
 )
-"""
+""")
 
 def _windows_gnullvm_implicit_annotation(crate_name, version, hub_name):
     alias_name = crate_name + "_import_lib"

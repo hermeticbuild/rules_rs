@@ -15,18 +15,21 @@ bzl_library(
     name = "rules_rust_prost",
     srcs = ["rules_rust_prost.bzl"],
     visibility = ["//visibility:public"],
+    deps = ["//rs/private:canonical_labels"],
 )
 
 bzl_library(
     name = "rules_rust_pyo3",
     srcs = ["rules_rust_pyo3.bzl"],
     visibility = ["//visibility:public"],
+    deps = ["//rs/private:canonical_labels"],
 )
 
 bzl_library(
     name = "rules_rust_wasm_bindgen",
     srcs = ["rules_rust_wasm_bindgen.bzl"],
     visibility = ["//visibility:public"],
+    deps = ["//rs/private:canonical_labels"],
 )
 
 bzl_library(
@@ -35,6 +38,7 @@ bzl_library(
     visibility = ["//visibility:public"],
     deps = [
         "//rs/private:bindgen",
+        "//rs/private:canonical_labels",
         "//rs/toolchains:declare_bindgen_toolchains",
         "@bazel_tools//tools/build_defs/cc:action_names.bzl",
         "@bazel_tools//tools/build_defs/repo:cache.bzl",

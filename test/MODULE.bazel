@@ -85,6 +85,9 @@ crate = use_extension("@rules_rs//rs:extensions.bzl", "crate")
 toolchains = use_extension("@rules_rs//rs/toolchains:module_extension.bzl", "toolchains")
 toolchains.toolchain(
     edition = "2024",
+    # rust-redist does not publish powerpc64-unknown-linux-musl, which the
+    # target triple analysis test needs.
+    use_rust_redist = False,
     version = "1.96.1",
 )
 # Rust 1.85 predates the standard library's copyright document.
@@ -96,6 +99,37 @@ toolchains.experimental_miri(version = "nightly/2026-04-20")
 use_repo(toolchains, "default_rust_toolchains", "miri_toolchains", "rust_1_85_toolchains")
 
 register_toolchains("@default_rust_toolchains//...")
+
+# Extensions that another module re-exports, used only by
+# //reexported_toolchains. The toolchains' archives are the same as the
+# default toolchains'.
+bazel_dep(name = "reexported_extensions")
+local_path_override(
+    module_name = "reexported_extensions",
+    path = "reexported_extensions",
+)
+
+reexported_toolchains = use_extension("@reexported_extensions//:extensions.bzl", "toolchains")
+reexported_toolchains.toolchain(
+    name = "reexported_rust_toolchains",
+    edition = "2024",
+    use_rust_redist = False,
+    version = "1.96.1",
+)
+use_repo(reexported_toolchains, "reexported_rust_toolchains")
+
+reexported_crate = use_extension("@reexported_extensions//:extensions.bzl", "crate")
+reexported_crate.from_cargo(
+    name = "reexported_crates",
+    cargo_lock = "//reexported_toolchains:Cargo.lock",
+    cargo_toml = "//reexported_toolchains:Cargo.toml",
+    incompatible_no_root_alias_targets = True,
+    platform_triples = [
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-gnu",
+    ],
+)
+use_repo(reexported_crate, "reexported_crates")
 
 register_toolchains("@miri_toolchains//:all")
 

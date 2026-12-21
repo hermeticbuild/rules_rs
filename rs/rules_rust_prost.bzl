@@ -1,7 +1,9 @@
 """Module extension that provisions the rules_rust_prost repository."""
 
+load("//rs/private:canonical_labels.bzl", "canonicalize_labels")
+
 def _rules_rust_prost_repo_impl(rctx):
-    rctx.file("BUILD.bazel", """\
+    rctx.file("BUILD.bazel", canonicalize_labels("""\
 load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
 
 package(default_visibility = ["//visibility:public"])
@@ -32,9 +34,9 @@ bzl_library(
         "@rules_rust//extensions/prost:bzl_lib",
     ],
 )
-""")
+"""))
 
-    rctx.file("defs.bzl", """\
+    rctx.file("defs.bzl", canonicalize_labels("""\
 load(
     "@rules_rust//extensions/prost:defs.bzl",
     _rust_prost_library = "rust_prost_library",
@@ -45,9 +47,9 @@ load(
 rust_prost_library = _rust_prost_library
 rust_prost_toolchain = _rust_prost_toolchain
 rust_prost_transform = _rust_prost_transform
-""")
+"""))
 
-    rctx.file("private/BUILD.bazel", """\
+    rctx.file("private/BUILD.bazel", canonicalize_labels("""\
 alias(
     name = "protoc_wrapper",
     actual = "@rules_rs//rs/private/prost:protoc_wrapper",
@@ -65,13 +67,13 @@ alias(
     actual = "@rules_rust//extensions/prost/private:legacy_proto_toolchain",
     visibility = ["//visibility:public"],
 )
-""")
+"""))
 
-    rctx.file("providers.bzl", """\
+    rctx.file("providers.bzl", canonicalize_labels("""\
 load("@rules_rust//extensions/prost:providers.bzl", _ProstProtoInfo = "ProstProtoInfo")
 
 ProstProtoInfo = _ProstProtoInfo
-""")
+"""))
 
     return rctx.repo_metadata(reproducible = True)
 

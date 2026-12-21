@@ -405,6 +405,11 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
         skip_deps_verification_attr = skip_deps_verification_attr,
     )
 
+# Generated files load rules_rs through canonical labels, which resolve even
+# when the module hosting the extension maps rules_rs under another name.
+RUST_CRATE_BZL = str(Label("//rs/private:rust_crate.bzl"))
+RUST_BINARY_BZL = str(Label("//rs:rust_binary.bzl"))
+
 def render_build_file_content(rctx, attr, values, bazel_metadata = {}):
     additive_build_file_content = ""
     if attr.additive_build_file:
@@ -413,11 +418,13 @@ def render_build_file_content(rctx, attr, values, bazel_metadata = {}):
     additive_build_file_content += bazel_metadata.get("additive_build_file_content", "")
 
     return """\
-load("@rules_rs//rs/private:rust_crate.bzl", "rust_crate")
-load("@rules_rs//rs:rust_binary.bzl", "rust_binary")
+load("{rust_crate_bzl}", "rust_crate")
+load("{rust_binary_bzl}", "rust_binary")
 load("@{hub_name}//:platforms.bzl", "RESOLVED_PLATFORMS")
 
 {rust_crate_call}""".format(
+        rust_crate_bzl = RUST_CRATE_BZL,
+        rust_binary_bzl = RUST_BINARY_BZL,
         hub_name = attr.hub_name,
         rust_crate_call = render_rust_crate_call(attr, values, bazel_metadata = bazel_metadata),
     ) + additive_build_file_content

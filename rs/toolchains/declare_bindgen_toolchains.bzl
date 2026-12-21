@@ -68,10 +68,10 @@ def declare_bindgen_toolchains():
         native.toolchain(
             name = prebuilt.name,
             exec_compatible_with = [
-                "@platforms//cpu:" + prebuilt.cpu,
-                "@platforms//os:" + prebuilt.os,
+                Label("@platforms//cpu:" + prebuilt.cpu),
+                Label("@platforms//os:" + prebuilt.os),
             ],
             toolchain = prebuilt.name + "_impl",
-            toolchain_type = "@rules_rs//rs:bindgen_toolchain_type",
+            toolchain_type = Label("//rs:bindgen_toolchain_type"),
             visibility = ["//visibility:public"],
         )

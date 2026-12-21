@@ -29,6 +29,12 @@ load("//rs/private:registry_utils.bzl", "CRATES_IO_REGISTRY", "registry_config_r
 load("//rs/private:repository_utils.bzl", "render_select", "spoke_repo_name")
 load("//rs/private:visibility.bzl", "visibility_with_internal_access")
 
+# The hub loads and refers to these through canonical labels, which resolve
+# even when the module hosting the extension maps them under other names.
+_ALL_CRATE_DEPS_BZL = str(Label("//rs/private:all_crate_deps.bzl"))
+_CARGO_LINTS_BZL = str(Label("//rs/private:cargo_lints.bzl"))
+_INCOMPATIBLE = str(Label("@platforms//:incompatible"))
+
 def _git_repo_remote_name(remote):
     scheme_separator = remote.find("://")
     if scheme_separator != -1:
@@ -576,7 +582,7 @@ filegroup(
         ),
     )
 
-    hub_contents.append("""load("@rules_rs//rs/private:cargo_lints.bzl", "cargo_lints")""")
+    hub_contents.append("""load("%s", "cargo_lints")""" % _CARGO_LINTS_BZL)
 
     for target_name, lint_flags in lint_targets:
         hub_contents.append(_render_cargo_lints_target(target_name, lint_flags))
@@ -587,7 +593,7 @@ filegroup(
     files["platforms.bzl"] = "RESOLVED_PLATFORMS = select(%s)\n" % repr({
         platform: []
         for platform in resolved_platforms
-    } | {"//conditions:default": ["@platforms//:incompatible"]})
+    } | {"//conditions:default": [_INCOMPATIBLE]})
 
     dep_data = workspace_dep_data(
         cargo_metadata = cargo_metadata,
@@ -607,7 +613,7 @@ filegroup(
 
 def _render_root_defs(resolved_platforms, hub_name):
     return """load(":data.bzl", "DEP_DATA")
-load("@rules_rs//rs/private:all_crate_deps.bzl", _all_crate_deps = "all_crate_deps")
+load({all_crate_deps_bzl}, _all_crate_deps = "all_crate_deps")
 
 _PLATFORMS = [
     {platforms}
@@ -661,6 +667,7 @@ def all_crate_deps(
         filter_prefix = {this_repo} if cargo_only else None,
     )
 """.format(
+        all_crate_deps_bzl = repr(_ALL_CRATE_DEPS_BZL),
         platforms = render_string_list(resolved_platforms),
         this_repo = repr("@" + hub_name + "//"),
     )
@@ -670,7 +677,7 @@ def _write_package_data(files, dep_data, platforms, hub_name):
     for data in dep_data.values():
         name = data["package_name"]
         files.setdefault(name + "/BUILD.bazel", "")
-        files[name + "/data.bzl"] = """load("@rules_rs//rs/private:all_crate_deps.bzl", _all_crate_deps = "all_crate_deps")
+        files[name + "/data.bzl"] = """load({all_crate_deps_bzl}, _all_crate_deps = "all_crate_deps")
 
 _CRATE_DATA = {crate_data}
 
@@ -695,6 +702,7 @@ def all_crate_deps(
     )
 """.format(
             # Keep empty branches so platform-only deps stay conditional.
+            all_crate_deps_bzl = repr(_ALL_CRATE_DEPS_BZL),
             crate_data = repr(data | {"platforms": platforms}),
             this_repo = repr("@" + hub_name + "//"),
         )
@@ -843,12 +851,16 @@ def _crate_impl(mctx):
     platforms_by_triples = {}
     for hub in hubs:
         triples = tuple(hub.cfg.platform_triples)
-        if triples not in platforms_by_triples:
-            platforms_by_triples[triples] = cargo_platforms(triples)
+        for triple in hub.cfg.target_abi_overrides:
+            if triple not in triples:
+                fail("crate.from_cargo(name = {}) overrides target_abi for {}, which is not in platform_triples".format(repr(hub.cfg.name), triple))
+        key = (triples, tuple(sorted(hub.cfg.target_abi_overrides.items())))
+        if key not in platforms_by_triples:
+            platforms_by_triples[key] = cargo_platforms(triples, hub.cfg.target_abi_overrides)
         _generate_hub_and_spokes(
             mctx,
             hub,
-            platforms_by_triples[triples],
+            platforms_by_triples[key],
             cargo_path = cargo_path,
             suggested_annotation_snippet_paths = suggested_annotation_snippet_paths,
             git_repos = git_repos,
@@ -960,6 +972,10 @@ _from_cargo = tag_class(
         "platform_triples": attr.string_list(
             mandatory = True,
             doc = "The set of triples to resolve for. They must correspond to the union of any exec/target platforms that will participate in your build.",
+        ),
+        "target_abi_overrides": attr.string_dict(
+            doc = "`cfg(target_abi)` values keyed by target triple, for compilers that report a different ABI than rules_rs derives. " +
+                  "For example, Rust releases before 1.90 report `\"\"` for powerpc64-unknown-linux-musl, which rules_rs reports as `\"elfv2\"`.",
         ),
         "use_legacy_rules_rust_platforms": attr.bool(
             doc = "If true, use the legacy rules_rust platforms. If false, use rules_rs platforms.",

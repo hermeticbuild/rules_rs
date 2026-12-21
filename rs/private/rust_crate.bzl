@@ -193,7 +193,7 @@ def rust_crate(
         native.filegroup(
             name = stub_name,
             tags = crate_tags,
-            target_compatible_with = ["@platforms//:incompatible"],
+            target_compatible_with = [Label("@platforms//:incompatible")],
             visibility = crate_visibility,
         )
         native.alias(

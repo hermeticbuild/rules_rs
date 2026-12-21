@@ -97,6 +97,7 @@ SUPPORTED_TIER_1_AND_2_TRIPLES = [
     "i686-pc-windows-gnu",  # 32-bit MinGW (Windows 10+, Windows Server 2016+, Pentium 4) 1 2
     "powerpc-unknown-linux-gnu",  # PowerPC Linux (kernel 3.2+, glibc 2.17)
     "powerpc64-unknown-linux-gnu",  # PPC64 Linux (kernel 3.2+, glibc 2.17)
+    "powerpc64-unknown-linux-musl",  # PPC64 Linux (kernel 4.19+, musl 1.2.5)
     "powerpc64le-unknown-linux-gnu",  # PPC64LE Linux (kernel 3.10+, glibc 2.17)
     "powerpc64le-unknown-linux-musl",  # PPC64LE Linux (kernel 4.19+, musl 1.2.5)
     "riscv64gc-unknown-linux-gnu",  # RISC-V Linux (kernel 4.20+, glibc 2.29)
@@ -219,3 +220,8 @@ SUPPORTED_TIER_3_TRIPLES = [
 ]
 
 ALL_TARGET_TRIPLES = SUPPORTED_TIER_1_AND_2_TRIPLES + SUPPORTED_TIER_3_TRIPLES
+
+# Target triples supported after Rust toolchain registrations matched every
+# other supported triple. Toolchains for each are registered under their own
+# names, so existing registrations never newly match them.
+SEPARATELY_REGISTERED_TARGET_TRIPLES = ["powerpc64-unknown-linux-musl"]
