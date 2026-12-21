@@ -3,6 +3,7 @@ load("@rules_rust//rust/platform:triple.bzl", _parse_triple = "triple")
 load("@rules_rust//rust/platform:triple_mappings.bzl", "system_to_binary_ext", "system_to_dylib_ext")
 
 DEFAULT_STATIC_RUST_URL_TEMPLATES = ["https://static.rust-lang.org/dist/{}.tar.xz"]
+DEFAULT_STATIC_RUST_CHANNEL_MANIFEST_URL_TEMPLATE = "https://static.rust-lang.org/dist/{}.toml"
 RUST_REDIST_RELEASE_URL_TEMPLATE = "https://github.com/hermeticbuild/rust-redist/releases/download/{}/"
 _RUST_ARCHIVE_EXTENSIONS = (".tar.gz", ".tar.xz", ".tar.zst")
 
@@ -44,6 +45,26 @@ def produce_tool_suburl(tool_name, target_triple, version, iso_date = None):
     if iso_date and version in ("beta", "nightly"):
         return iso_date + "/" + tool_path
     return tool_path
+
+def rust_channel_manifest_suburl(version, iso_date = None):
+    path = "channel-rust-" + version
+    if iso_date and version in ("beta", "nightly"):
+        return iso_date + "/" + path
+    return path
+
+def rust_channel_stdlib_sha256(manifest, target_triple):
+    """Returns the checksum of a standard library archive from a Rust channel manifest.
+
+    Args:
+      manifest: Decoded channel-rust-*.toml manifest.
+      target_triple: Target triple string.
+
+    Returns:
+      The SHA-256 of the target's rust-std .tar.xz archive, or False if the
+      release does not publish one.
+    """
+    target = manifest["pkg"]["rust-std"]["target"].get(target_triple, {})
+    return target["xz_hash"] if target.get("available") else False
 
 def rust_src_archive(version, iso_date):
     """Return the rust-src component used by rust-analyzer on every Rust version."""

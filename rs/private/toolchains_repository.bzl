@@ -14,7 +14,7 @@ alias(
     rctx.file(
         "rustc/BUILD.bazel",
         """\
-load("@rules_rs//rs/toolchains:declare_rustc_toolchains.bzl", "declare_rustc_toolchains")
+load("@rules_rs//rs/toolchains:declare_rustc_toolchains.bzl", "available_target_triples", "declare_rustc_toolchains")
 
 declare_rustc_toolchains(
     name = "default",
@@ -22,7 +22,7 @@ declare_rustc_toolchains(
     edition = {edition},
     extra_rustc_flags = {extra_rustc_flags},
     extra_exec_rustc_flags = {extra_exec_rustc_flags},
-    target_triples = {target_triples},
+    target_triples = available_target_triples({version}, {target_triples}),
 )
 """.format(
             version = repr(rctx.attr.version),
