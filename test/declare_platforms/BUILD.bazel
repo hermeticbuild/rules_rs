@@ -1,0 +1,25 @@
+load(":declare_platforms_test.bzl", "armv7_musleabihf_test", "selected", "selected_triple", "x86_64_musl_test", "x86_64_windows_gnu_test")
+
+# declare_platforms, called in a module that sees rules_rs under another name
+# and doesn't see LLVM, declares platforms that match rules_rs's config
+# settings.
+selected(
+    name = "selected_triple",
+    tags = ["manual"],
+    value = selected_triple(),
+)
+
+armv7_musleabihf_test(
+    name = "armv7_musleabihf_test",
+    target_under_test = ":selected_triple",
+)
+
+x86_64_windows_gnu_test(
+    name = "x86_64_windows_gnu_test",
+    target_under_test = ":selected_triple",
+)
+
+x86_64_musl_test(
+    name = "x86_64_musl_test",
+    target_under_test = ":selected_triple",
+)

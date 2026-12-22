@@ -1,0 +1,6 @@
+# A module that sees rules_rs under another name, and none of rules_rs's
+# dependencies, as another module might.
+
+module(name = "renamed_rules_rs")
+
+bazel_dep(name = "rules_rs", version = "0.0.0", repo_name = "rules_rs_by_another_name")

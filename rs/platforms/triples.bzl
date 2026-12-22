@@ -4,45 +4,58 @@ load(
     _triple_to_constraint_set = "triple_to_constraint_set",
 )
 
+# declare_platforms and the other helpers that use these constraint sets may
+# run in any module's package, and string labels there resolve in that
+# module's repository mapping, which may see rules_rs and its dependencies
+# under other names, or not at all. So the constraints of rules_rs and its
+# dependencies are canonical labels. Those of rules_rust stay apparent: they
+# check constraints, such as the WASI version, that the caller's copy of
+# rules_rust owns.
+def _canonical(label):
+    return str(Label(label))
+
 _RISCV_ISA_CONSTRAINTS = {
-    "riscv32imac-unknown-none-elf": "@rules_rs//rs/platforms/constraints:rv32imac",
-    "riscv32imc-unknown-none-elf": "@rules_rs//rs/platforms/constraints:rv32imc",
+    "riscv32imac-unknown-none-elf": _canonical("//rs/platforms/constraints:rv32imac"),
+    "riscv32imc-unknown-none-elf": _canonical("//rs/platforms/constraints:rv32imc"),
 }
 
 def triple_to_rust_constraint_set(target_triple):
-    constraints = _triple_to_constraint_set(target_triple)
+    constraints = [
+        c if c.startswith("@rules_rust//") else _canonical(c)
+        for c in _triple_to_constraint_set(target_triple)
+    ]
     t = triple(target_triple)
 
     if t.system in ("linux", "nixos"):
         if t.abi == "musl" or "musl" in target_triple:
-            constraints.append("@rules_rs//rs/platforms/constraints:musl")
+            constraints.append(_canonical("//rs/platforms/constraints:musl"))
         else:
-            constraints.append("@rules_rs//rs/platforms/constraints:glibc")
+            constraints.append(_canonical("//rs/platforms/constraints:glibc"))
     elif t.system == "windows":
         if t.abi == None:
             fail("Windows platform triple {} must specify an ABI".format(target_triple))
-        constraints.append("@llvm//constraints/windows/abi:" + t.abi)
+        constraints.append(_canonical("@llvm//constraints/windows/abi:" + t.abi))
 
         # Rust links MSVCRT for both GNU Windows target specs:
         # https://github.com/rust-lang/rust/blob/c935696dd07ca51e6fba2f6579919eea2a50863b/compiler/rustc_target/src/spec/base/windows_gnullvm.rs#L19
         # https://github.com/rust-lang/rust/blob/c935696dd07ca51e6fba2f6579919eea2a50863b/compiler/rustc_target/src/spec/base/windows_gnu.rs#L44
         if t.abi in ("gnu", "gnullvm"):
-            constraints.append("@llvm//constraints/windows/crt:msvcrt")
+            constraints.append(_canonical("@llvm//constraints/windows/crt:msvcrt"))
     elif t.system == "nto" and t.abi in ("qnx710", "qnx800"):
-        constraints.append("@rules_rs//rs/platforms/constraints:" + t.abi)
+        constraints.append(_canonical("//rs/platforms/constraints:" + t.abi))
 
     riscv_isa_constraint = _RISCV_ISA_CONSTRAINTS.get(target_triple)
     if riscv_isa_constraint:
         constraints.append(riscv_isa_constraint)
 
     if target_triple.endswith("eabihf") or target_triple == "aarch64-unknown-none":
-        constraints.append("@rules_rs//rs/platforms/constraints:hardfloat")
+        constraints.append(_canonical("//rs/platforms/constraints:hardfloat"))
     elif target_triple.endswith("eabi") or target_triple == "aarch64-unknown-none-softfloat":
-        constraints.append("@rules_rs//rs/platforms/constraints:softfloat")
+        constraints.append(_canonical("//rs/platforms/constraints:softfloat"))
     elif target_triple == "wasm32-wasip1-threads":
-        constraints.append("@rules_rs//rs/platforms/constraints:wasm_threads_on")
+        constraints.append(_canonical("//rs/platforms/constraints:wasm_threads_on"))
     elif target_triple == "wasm32-wasip1":
-        constraints.append("@rules_rs//rs/platforms/constraints:wasm_threads_off")
+        constraints.append(_canonical("//rs/platforms/constraints:wasm_threads_off"))
 
     return constraints
 
@@ -53,13 +66,13 @@ def triple_to_constraint_set(target_triple):
     if t.system in ("linux", "nixos"):
         if t.abi == "musl" or "musl" in target_triple:
             # Rustc passes `-no-pie` on musl so make sure we align.
-            constraints.append("@llvm//constraints/libc:musl")
-            constraints.append("@llvm//constraints/pie:off")
+            constraints.append(_canonical("@llvm//constraints/libc:musl"))
+            constraints.append(_canonical("@llvm//constraints/pie:off"))
         else:
             # Leave the concrete glibc version to the consuming workspace. The
             # generated rules_rs platforms should still select LLVM's GNU
             # toolchains when used directly.
-            constraints.append("@llvm//constraints/libc:unconstrained")
+            constraints.append(_canonical("@llvm//constraints/libc:unconstrained"))
 
     return constraints
 
