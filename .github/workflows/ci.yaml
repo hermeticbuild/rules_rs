@@ -9,13 +9,31 @@ on:
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
   workflow_call:
+    secrets:
+      BUILDBUDDY_PR_API_KEY:
+        description: CAS-only key for CI outside main.
+        required: false
 concurrency:
   # Cancel previous actions from the same PR or branch except 'main' branch.
   # See https://docs.github.com/en/actions/using-jobs/using-concurrency and https://docs.github.com/en/actions/learn-github-actions/contexts for more info.
   group: concurrency-group::${{ github.workflow }}::${{ github.event.pull_request.number > 0 && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}${{ github.ref_name == 'main' && format('::{0}', github.run_id) || ''}}
   cancel-in-progress: ${{ github.ref_name != 'main' }}
+# As in hermeticbuild/hermetic-llvm: the ci environment restricts the cache
+# writer to main, and same-repository PRs and other refs use a CAS-only key.
+# GitHub withholds both from fork PRs, so fail once before expanding the matrix.
 jobs:
+  fork:
+    name: BuildBuddy unavailable for fork PRs
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: |
+          echo "::error::This test suite requires BuildBuddy. GitHub withholds the API key from fork PRs."
+          exit 1
+
   test:
+    if: &run_ci github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
@@ -26,12 +44,19 @@ jobs:
           - "."
           - "test"
     runs-on: ${{ matrix.os }}
+    environment: ${{ github.ref == 'refs/heads/main' && 'ci' || '' }}
 
     # Configure a human readable name for each job
     name: Test ${{ matrix.folder }} with Bazel ${{ matrix.bazel_version }} on ${{ matrix.os }}
 
     steps:
       - uses: actions/checkout@v6
+
+      - &buildbuddy
+        uses: hermeticbuild/hermetic-llvm/.github/actions/buildbuddy-api-key@c49e9d66904ed91ac742f8fcf9db911c739fb028
+        with:
+          api-key: ${{ secrets[github.ref == 'refs/heads/main' && 'BUILDBUDDY_CI_API_KEY' || 'BUILDBUDDY_PR_API_KEY'] }}
+          upload-local-results: ${{ github.ref == 'refs/heads/main' }}
 
       # test/git_crates/Cargo.toml exercises SSH-form GitHub dependencies, but
       # fork pull requests cannot access SSH_PRIVATE_KEY for that public repo.
@@ -68,6 +93,7 @@ jobs:
             --extra_toolchains=@rust_1_85_toolchains//... //unversioned_path_dependency:unversioned_path_demo_test
 
   test_windows:
+    if: *run_ci
     strategy:
       fail-fast: false
       matrix:
@@ -76,12 +102,15 @@ jobs:
         folder:
           - "test"
     runs-on: ${{ matrix.os }}
+    environment: ${{ github.ref == 'refs/heads/main' && 'ci' || '' }}
 
     # Configure a human readable name for each job
     name: Test ${{ matrix.folder }} with Bazel ${{ matrix.bazel_version }} on ${{ matrix.os }}
 
     steps:
       - uses: actions/checkout@v6
+
+      - *buildbuddy
 
       # test/git_crates/Cargo.toml exercises SSH-form GitHub dependencies, but
       # fork pull requests cannot access SSH_PRIVATE_KEY for that public repo.
