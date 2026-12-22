@@ -26,6 +26,12 @@ common:remote --experimental_profile_include_primary_output
 
 common --test_output=errors
 
-# hermeticbuild/hermetic-llvm already publishes this key for fork CI.
+# Only CI on main uploads locally executed actions: hermetic-llvm's
+# buildbuddy-api-key action then adds --remote_upload_local_results to
+# ~/.bazelrc, which Bazel reads after this file.
+common --noremote_upload_local_results
+
+# CI's BuildBuddy API key comes from hermetic-llvm's buildbuddy-api-key action,
+# which defines the buildbuddy config in ~/.bazelrc.
 common:ci --config=remote
-common:ci --remote_header=x-buildbuddy-api-key=4jtaxdhxtyu4ylxdEwI7
+common:ci --config=buildbuddy
