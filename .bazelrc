@@ -3,6 +3,10 @@ import %workspace%/remote.bazelrc
 # Try alternate mirrors for GNU source archives.
 common --downloader_config=downloader.cfg
 
+# hermetic-llvm fetches the Microsoft Visual C++ runtime for windows-msvc
+# targets, which tests here analyze. Accept its license.
+common --repo_env=BAZEL_MSVC_RUNTIME_VISUAL_STUDIO_EULA=1
+
 # Don’t want to push a rules author to update their deps if not needed.
 # https://bazel.build/reference/command-line-reference#flag--check_direct_dependencies
 # https://bazelbuild.slack.com/archives/C014RARENH0/p1691158021917459?thread_ts=1691156601.420349&cid=C014RARENH0

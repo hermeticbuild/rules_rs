@@ -1,6 +1,6 @@
 bazel_dep(name = "platforms", version = "1.1.0")
-bazel_dep(name = "llvm", version = "0.8.18")
-bazel_dep(name = "apple_support", version = "2.6.1")
+bazel_dep(name = "llvm", version = "0.8.28")
+bazel_dep(name = "apple_support", version = "2.9.1")
 
 # SBOM
 bazel_dep(name = "package_metadata", version = "0.0.7")
@@ -50,7 +50,7 @@ bazel_dep(name = "rules_proto", version = "7.1.0")
 bazel_dep(name = "aspect_bazel_lib", version = "2.19.3")
 bazel_dep(name = "bazel_lib", version = "3.2.2")
 bazel_dep(name = "protobuf", version = "34.0.bcr.1", repo_name = "com_google_protobuf")
-bazel_dep(name = "rules_cc", version = "0.2.22")
+bazel_dep(name = "rules_cc", version = "0.2.29")
 bazel_dep(name = "nasm", version = "2.16.03.bcr.2")
 single_version_override(
     module_name = "nasm",
@@ -433,7 +433,7 @@ crate.annotation(
     patches = ["//:khronos_api.patch"],
 )
 
-bazel_dep(name = "mimalloc", version = "2.2.4.bcr.1")
+bazel_dep(name = "mimalloc", version = "3.5.3")
 
 """
 ERROR: /Users/dzbarsky/Library/Caches/bazel/_bazel_dzbarsky/16a3c4547ef278628dec1184581db8ea/external/mimalloc+/BUILD.bazel:77:18: Linking external/mimalloc+/libmimalloc-override.so failed: (Exit 1): clang++ failed: error executing CppLink command (from cc_shared_library rule target @@mimalloc+//:mimalloc-override) external/llvm++http_archive+llvm-toolchain-minimal-21.1.8-linux-amd64/bin/clang++ -target aarch64-w64-windows-gnu '--sysroot=/dev/null' '--unwindlib=none' -nostdlib++ ... (remaining 52 arguments skipped)
