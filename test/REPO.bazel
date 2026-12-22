@@ -1,5 +1,6 @@
 ignore_directories([
     "bazel-**/*",
     # A separate module, which declares repositories this one doesn't see.
+    "aliased_rules_rust",
     "reexported_extensions",
 ])

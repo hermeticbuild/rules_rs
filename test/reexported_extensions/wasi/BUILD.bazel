@@ -2,7 +2,8 @@ load("@wasi_crates//wasi_consumer:data.bzl", "all_crate_deps")
 load(":wasi_test.bzl", "selected")
 
 # A platform declared with this module's own copy of rules_rust, whose WASI
-# version constraint rules_rs's legacy platform selects must check.
+# version constraint rules_rs's legacy platform selects must check, and which
+# the toolchains this module re-exports must reject.
 platform(
     name = "wasm32_wasip2",
     constraint_values = [

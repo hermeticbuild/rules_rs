@@ -1,0 +1,5 @@
+exports_files([
+    "defs.bzl",
+    "extensions.bzl",
+    "wasi_alias.patch",
+])

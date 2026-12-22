@@ -1,0 +1,25 @@
+load("//reexported_toolchains:reexported_toolchains_test.bzl", "resolved_target_test")
+
+# Toolchains from a toolchains extension re-exported by a module whose own copy
+# of rules_rust aliases its WASI version constraint to rules_rs's copy's
+# resolve as rules_rs's do, though the two copies' labels differ.
+resolved_target_test(
+    name = "x86_64_linux_gnu_toolchain_test",
+    platform = "@rules_rs//rs/platforms:x86_64-unknown-linux-gnu",
+    toolchains = "aliased",
+    want = "x86_64-unknown-linux-gnu",
+)
+
+resolved_target_test(
+    name = "wasip1_toolchain_test",
+    platform = "@rules_rs//rs/platforms:wasm32-wasip1",
+    toolchains = "aliased",
+    want = "wasm32-wasip1",
+)
+
+resolved_target_test(
+    name = "wasip2_toolchain_test",
+    platform = "@rules_rs//rs/platforms:wasm32-wasip2",
+    toolchains = "aliased",
+    want = "wasm32-wasip2",
+)

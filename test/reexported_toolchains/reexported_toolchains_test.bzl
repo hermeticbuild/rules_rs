@@ -1,7 +1,8 @@
 """Builds with toolchains from a toolchains extension re-exported by another module."""
 
+load("@aliased_rules_rust//:defs.bzl", ALIASED_RUST_TOOLCHAIN_TYPE = "RUST_TOOLCHAIN_TYPE")
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
-load("@reexported_extensions//:defs.bzl", "RUSTFMT_TOOLCHAIN_TYPE", "StdLibInfo")
+load("@reexported_extensions//:defs.bzl", "RUSTFMT_TOOLCHAIN_TYPE", "RUST_TOOLCHAIN_TYPE", "StdLibInfo")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 
 _EXTRA_TOOLCHAINS = "//command_line_option:extra_toolchains"
@@ -29,12 +30,25 @@ _InputReposInfo = provider(
     fields = ["repos"],
 )
 
+_RustcOutputsInfo = provider(
+    doc = "The crate name and output directory of each rustc action of a target.",
+    fields = ["outputs"],
+)
+
 def _input_repos_aspect_impl(target, _ctx):
     repos = {}
+    outputs = []
     for action in target.actions:
         for f in action.inputs.to_list():
             repos[f.owner.repo_name if f.owner else ""] = None
-    return [_InputReposInfo(repos = sorted(repos))]
+        if action.mnemonic == "Rustc":
+            flags = {}
+            for arg in action.argv:
+                for flag in ("--crate-name=", "--out-dir="):
+                    if arg.startswith(flag):
+                        flags[flag] = arg.removeprefix(flag)
+            outputs.append((flags.get("--crate-name="), flags.get("--out-dir=")))
+    return [_InputReposInfo(repos = sorted(repos)), _RustcOutputsInfo(outputs = outputs)]
 
 _input_repos_aspect = aspect(implementation = _input_repos_aspect_impl)
 
@@ -48,6 +62,7 @@ def _reexported_toolchains_binary_impl(ctx):
             runfiles = ctx.runfiles([executable]).merge(binary[DefaultInfo].default_runfiles),
         ),
         binary[_InputReposInfo],
+        binary[_RustcOutputsInfo],
     ]
 
 reexported_toolchains_binary = rule(
@@ -64,6 +79,90 @@ reexported_toolchains_binary = rule(
     },
     executable = True,
 )
+
+_ResolvedTargetInfo = provider(
+    doc = "The target of the Rust toolchain resolved for a platform, if any.",
+    fields = ["target"],
+)
+
+def _resolved_rust_target_impl(toolchain_type):
+    def impl(ctx):
+        toolchain = ctx.toolchains[toolchain_type]
+        return [_ResolvedTargetInfo(target = toolchain.target_flag_value if toolchain else None)]
+
+    return impl
+
+_resolved_reexported_rust_target = rule(
+    implementation = _resolved_rust_target_impl(RUST_TOOLCHAIN_TYPE),
+    toolchains = [config_common.toolchain_type(RUST_TOOLCHAIN_TYPE, mandatory = False)],
+)
+
+_resolved_aliased_rust_target = rule(
+    implementation = _resolved_rust_target_impl(ALIASED_RUST_TOOLCHAIN_TYPE),
+    toolchains = [config_common.toolchain_type(ALIASED_RUST_TOOLCHAIN_TYPE, mandatory = False)],
+)
+
+def _with_extra_toolchains_impl(settings, attr):
+    return {
+        _EXTRA_TOOLCHAINS: attr.extra_toolchains + settings[_EXTRA_TOOLCHAINS],
+        _PLATFORMS: [attr.platform],
+    }
+
+_with_extra_toolchains = transition(
+    implementation = _with_extra_toolchains_impl,
+    inputs = [_EXTRA_TOOLCHAINS],
+    outputs = [_EXTRA_TOOLCHAINS, _PLATFORMS],
+)
+
+def _rust_target_for_platform_impl(ctx):
+    return [ctx.attr.resolved[0][_ResolvedTargetInfo]]
+
+_rust_target_for_platform = rule(
+    implementation = _rust_target_for_platform_impl,
+    attrs = {
+        "extra_toolchains": attr.string_list(mandatory = True),
+        "platform": attr.label(mandatory = True),
+        "resolved": attr.label(cfg = _with_extra_toolchains, mandatory = True),
+    },
+)
+
+def _resolved_target_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    target = analysistest.target_under_test(env)[_ResolvedTargetInfo].target
+    asserts.equals(env, ctx.attr.want or None, target)
+    return analysistest.end(env)
+
+_resolved_target_test = analysistest.make(
+    _resolved_target_test_impl,
+    attrs = {"want": attr.string()},
+)
+
+# For each re-exported toolchains extension, the rule that resolves its copy of
+# rules_rust's Rust toolchain type, and its toolchains.
+_TOOLCHAINS = {
+    "aliased": (_resolved_aliased_rust_target, ["@aliased_rust_toolchains//rustc:all"]),
+    "reexported": (_resolved_reexported_rust_target, ["@reexported_rust_toolchains//rustc:all"]),
+}
+
+def resolved_target_test(name, platform, want, toolchains = "reexported"):
+    """Checks the target of a re-exported Rust toolchain resolved for a platform.
+
+    Args:
+      name: Name of the test.
+      platform: The target platform. The host platform's doesn't matter.
+      want: The toolchain's target, or "" for none.
+      toolchains: The re-exported toolchains, "reexported" or "aliased".
+    """
+    resolved_rule, extra_toolchains = _TOOLCHAINS[toolchains]
+    resolved_rule(name = name + "_resolved", tags = ["manual"])
+    _rust_target_for_platform(
+        name = name + "_target",
+        extra_toolchains = extra_toolchains,
+        platform = platform,
+        resolved = ":" + name + "_resolved",
+        tags = ["manual"],
+    )
+    _resolved_target_test(name = name, target_under_test = ":" + name + "_target", want = want)
 
 def _resolved_rustfmt_impl(ctx):
     rustfmt = ctx.toolchains[RUSTFMT_TOOLCHAIN_TYPE].rustfmt
@@ -121,4 +220,30 @@ stdlib_owner_test = unittest.make(
     _stdlib_owner_test_impl,
     doc = "Checks that the public standard library target owns the linker inputs of the resolved toolchain.",
     toolchains = [_RUST_TOOLCHAIN_TYPE],
+)
+
+def _rustc_outputs_impl(ctx):
+    return [_RustcOutputsInfo(outputs = [o for b in ctx.attr.binaries for o in b[_RustcOutputsInfo].outputs])]
+
+rustc_outputs = rule(
+    implementation = _rustc_outputs_impl,
+    doc = "Collects the rustc outputs of binaries built with reexported_toolchains_binary.",
+    attrs = {"binaries": attr.label_list(providers = [_RustcOutputsInfo])},
+)
+
+def _distinct_rustc_outputs_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    outputs = analysistest.target_under_test(env)[_RustcOutputsInfo].outputs
+    asserts.true(env, outputs, "no rustc actions")
+    for crate_name, out_dir in outputs:
+        asserts.true(env, crate_name and out_dir, "rustc action without a crate name and output directory in %s" % outputs)
+    seen = {}
+    for output in outputs:
+        asserts.false(env, output in seen, "rustc actions share a crate name and output directory, and so their intermediate files: %s" % (output,))
+        seen[output] = None
+    return analysistest.end(env)
+
+distinct_rustc_outputs_test = analysistest.make(
+    _distinct_rustc_outputs_test_impl,
+    doc = "Checks that no two rustc actions write intermediate files with the same names to the same directory.",
 )

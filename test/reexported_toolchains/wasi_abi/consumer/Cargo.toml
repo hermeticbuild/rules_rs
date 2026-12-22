@@ -1,0 +1,15 @@
+[package]
+name = "consumer"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "consumer"
+path = "main.rs"
+
+[target.wasm32-wasip1.dependencies]
+p1 = { path = "../p1" }
+
+[target.wasm32-wasip2.dependencies]
+p2 = { path = "../p2" }

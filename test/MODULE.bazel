@@ -118,6 +118,24 @@ reexported_toolchains.toolchain(
 )
 use_repo(reexported_toolchains, "reexported_rust_toolchains")
 
+# Toolchains from a module whose own copy of rules_rust aliases its WASI
+# version constraint to rules_rs's copy's, used only by
+# //aliased_wasi_toolchains.
+bazel_dep(name = "aliased_rules_rust")
+local_path_override(
+    module_name = "aliased_rules_rust",
+    path = "aliased_rules_rust",
+)
+
+aliased_toolchains = use_extension("@aliased_rules_rust//:extensions.bzl", "toolchains")
+aliased_toolchains.toolchain(
+    name = "aliased_rust_toolchains",
+    edition = "2024",
+    use_rust_redist = False,
+    version = "1.96.1",
+)
+use_repo(aliased_toolchains, "aliased_rust_toolchains")
+
 reexported_crate = use_extension("@reexported_extensions//:extensions.bzl", "crate")
 reexported_crate.from_cargo(
     name = "reexported_crates",
@@ -129,7 +147,33 @@ reexported_crate.from_cargo(
         "x86_64-unknown-linux-gnu",
     ],
 )
-use_repo(reexported_crate, "reexported_crates")
+
+# Path dependencies that differ by WASI version, which must agree with the WASI
+# version the re-exported toolchains compile for.
+reexported_crate.from_cargo(
+    name = "reexported_wasi_crates",
+    cargo_lock = "//reexported_toolchains/wasi_abi:Cargo.lock",
+    cargo_toml = "//reexported_toolchains/wasi_abi:Cargo.toml",
+    incompatible_no_root_alias_targets = True,
+    platform_triples = [
+        "wasm32-wasip1",
+        "wasm32-wasip2",
+    ],
+)
+
+# The same, with the legacy rules_rust platform settings.
+reexported_crate.from_cargo(
+    name = "reexported_legacy_wasi_crates",
+    cargo_lock = "//reexported_toolchains/wasi_abi:Cargo.lock",
+    cargo_toml = "//reexported_toolchains/wasi_abi:Cargo.toml",
+    incompatible_no_root_alias_targets = True,
+    platform_triples = [
+        "wasm32-wasip1",
+        "wasm32-wasip2",
+    ],
+    use_legacy_rules_rust_platforms = True,
+)
+use_repo(reexported_crate, "reexported_crates", "reexported_legacy_wasi_crates", "reexported_wasi_crates")
 
 register_toolchains("@miri_toolchains//:all")
 

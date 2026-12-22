@@ -1,0 +1,9 @@
+load("@reexported_extensions//:defs.bzl", "rust_library")
+
+rust_library(
+    name = "p2",
+    srcs = ["lib.rs"],
+    edition = "2024",
+    tags = ["manual"],
+    visibility = ["//reexported_toolchains:__subpackages__"],
+)

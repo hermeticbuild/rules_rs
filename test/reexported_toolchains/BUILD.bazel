@@ -4,7 +4,7 @@ load("@reexported_extensions//wasi:wasi_test.bzl", "wasip2_deps_test")
 load("@rules_rs//rs:rust_binary.bzl", "rust_binary")
 load("@rules_rs//rs:rust_test.bzl", "rust_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load(":reexported_toolchains_test.bzl", "input_repos_test", "reexported_toolchains_binary", "resolved_rustfmt", "stdlib_owner_test", "stdlib_provider_test")
+load(":reexported_toolchains_test.bzl", "distinct_rustc_outputs_test", "input_repos_test", "reexported_toolchains_binary", "resolved_rustfmt", "resolved_target_test", "rustc_outputs", "stdlib_owner_test", "stdlib_provider_test")
 
 # Toolchains from a toolchains extension that another module re-exports build
 # with that module's own copy of rules_rust, from the archives the extension
@@ -118,6 +118,113 @@ input_repos_test(
     ],
 )
 
+# The toolchains compile for the WASI version of rules_rs's published
+# platforms, which set it in rules_rs's copy of rules_rust and leave the
+# re-exporting module's copy at its default, Preview 1. The published Preview 2
+# platform still compiles for Preview 2.
+reexported_toolchains_binary(
+    name = "hello_wasip2_published",
+    binary = ":hello",
+    platform = "@rules_rs//rs/platforms:wasm32-wasip2",
+    tags = ["manual"],
+)
+
+resolved_target_test(
+    name = "wasip2_published_toolchain_test",
+    platform = "@rules_rs//rs/platforms:wasm32-wasip2",
+    want = "wasm32-wasip2",
+)
+
+resolved_target_test(
+    name = "wasip1_published_toolchain_test",
+    platform = "@rules_rs//rs/platforms:wasm32-wasip1",
+    want = "wasm32-wasip1",
+)
+
+# A platform that sets WASI Preview 2 only in the re-exporting module's copy of
+# rules_rust disagrees with rules_rs's copy, which says Preview 1 by default.
+# The toolchains reject it instead of compiling for Preview 1.
+resolved_target_test(
+    name = "wasip2_caller_only_toolchain_test",
+    platform = "@reexported_extensions//wasi:wasm32_wasip2",
+    want = "",
+)
+
+# The crate dependencies of a package in a crate extension re-exported from
+# the same module match the WASI version the toolchains compile for on
+# rules_rs's published platforms.
+reexported_toolchains_binary(
+    name = "consumer_wasip2_published",
+    binary = "//reexported_toolchains/wasi_abi/consumer",
+    platform = "@rules_rs//rs/platforms:wasm32-wasip2",
+    tags = ["manual"],
+)
+
+reexported_toolchains_binary(
+    name = "consumer_wasip1_published",
+    binary = "//reexported_toolchains/wasi_abi/consumer",
+    platform = "@rules_rs//rs/platforms:wasm32-wasip1",
+    tags = ["manual"],
+)
+
+# The same, for a crate extension with legacy platform settings.
+reexported_toolchains_binary(
+    name = "consumer_legacy_wasip2_published",
+    binary = "//reexported_toolchains/wasi_abi/consumer:consumer_legacy",
+    platform = "@rules_rs//rs/platforms:wasm32-wasip2",
+    tags = ["manual"],
+)
+
+reexported_toolchains_binary(
+    name = "consumer_legacy_wasip1_published",
+    binary = "//reexported_toolchains/wasi_abi/consumer:consumer_legacy",
+    platform = "@rules_rs//rs/platforms:wasm32-wasip1",
+    tags = ["manual"],
+)
+
+# The two consumers build in the same package and configuration, so rustc
+# writes their intermediate files to the same directory. Their crate names
+# differ, so concurrent compiles don't overwrite each other's files.
+rustc_outputs(
+    name = "consumer_wasip2_published_outputs",
+    binaries = [
+        ":consumer_legacy_wasip2_published",
+        ":consumer_wasip2_published",
+    ],
+    tags = ["manual"],
+)
+
+distinct_rustc_outputs_test(
+    name = "consumer_rustc_outputs_test",
+    target_under_test = ":consumer_wasip2_published_outputs",
+)
+
+# Preview 2 binaries are components, and Preview 1 binaries core modules.
+sh_test(
+    name = "wasi_version_test",
+    srcs = ["wasi_version_test.sh"],
+    args = [
+        "component",
+        "$(rlocationpath :hello_wasip2_published)",
+        "component",
+        "$(rlocationpath :consumer_wasip2_published)",
+        "module",
+        "$(rlocationpath :consumer_wasip1_published)",
+        "component",
+        "$(rlocationpath :consumer_legacy_wasip2_published)",
+        "module",
+        "$(rlocationpath :consumer_legacy_wasip1_published)",
+    ],
+    data = [
+        ":consumer_legacy_wasip1_published",
+        ":consumer_legacy_wasip2_published",
+        ":consumer_wasip1_published",
+        ":consumer_wasip2_published",
+        ":hello_wasip2_published",
+    ],
+    deps = ["@bazel_tools//tools/bash/runfiles"],
+)
+
 # A consumer with its own rules_rust selects crate dependencies with that
 # copy's legacy platform settings. The consumer and its platform live in the
 # nested module, but the test lives here: Bazel can't launch a test from
@@ -129,5 +236,12 @@ wasip2_deps_test(
 
 test_suite(
     name = "wasi_tests",
-    tests = [":wasip2_deps_test"],
+    tests = [
+        ":consumer_rustc_outputs_test",
+        ":wasi_version_test",
+        ":wasip1_published_toolchain_test",
+        ":wasip2_caller_only_toolchain_test",
+        ":wasip2_deps_test",
+        ":wasip2_published_toolchain_test",
+    ],
 )

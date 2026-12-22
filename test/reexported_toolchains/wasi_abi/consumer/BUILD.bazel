@@ -1,0 +1,26 @@
+load("@reexported_extensions//:defs.bzl", "rust_binary")
+load("@reexported_legacy_wasi_crates//consumer:data.bzl", legacy_crate_deps = "all_crate_deps")
+load("@reexported_wasi_crates//consumer:data.bzl", "all_crate_deps")
+
+# Depends on p1 for WASI Preview 1 and on p2 for Preview 2, and compiles only
+# when its crate dependencies match the version it is compiled for.
+rust_binary(
+    name = "consumer",
+    srcs = ["main.rs"],
+    edition = "2024",
+    tags = ["manual"],
+    visibility = ["//reexported_toolchains:__pkg__"],
+    deps = all_crate_deps(normal = True),
+)
+
+# The same, with crate dependencies from a hub with legacy platform settings.
+# It keeps its own crate name: rustc writes intermediate files named for the
+# crate to the package's output directory, which it shares with :consumer.
+rust_binary(
+    name = "consumer_legacy",
+    srcs = ["main.rs"],
+    edition = "2024",
+    tags = ["manual"],
+    visibility = ["//reexported_toolchains:__pkg__"],
+    deps = legacy_crate_deps(normal = True),
+)
