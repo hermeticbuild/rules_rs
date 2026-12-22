@@ -2,6 +2,13 @@
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
 
+# The generated spoke repository behind @visibility_hub//itoa-1.0.18. Users
+# import only the hub, so the extension reports spokes as indirect
+# dependencies and `use_repo` on one draws a warning. A spoke is still
+# reachable by its canonical name; derive that from the hub's so the tests
+# can check that such a direct label cannot bypass visibility.
+ITOA_SPOKE = "@@%s__itoa-1.0.18" % Label("@visibility_hub").repo_name
+
 def _denied_impl(ctx):
     env = analysistest.begin(ctx)
     asserts.expect_failure(env, "is not visible from")
@@ -18,7 +25,7 @@ def visibility_denied_tests():
         ("versioned", "@visibility_hub//itoa-1.0.18"),
         ("extra_alias", "@visibility_hub//itoa_metadata"),
         ("versioned_extra_alias", "@visibility_hub//itoa_metadata-1.0.18"),
-        ("spoke", "@visibility_hub__itoa-1.0.18//:itoa"),
+        ("spoke", ITOA_SPOKE + "//:itoa"),
         ("private", "@visibility_private//:visibility_private"),
         ("empty", "@visibility_empty//:visibility_empty"),
     ]:
