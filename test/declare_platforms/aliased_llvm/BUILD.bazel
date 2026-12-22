@@ -1,0 +1,23 @@
+load("@rules_rs//rs/platforms:declare_platforms.bzl", "declare_platforms")
+
+# Platforms for an LLVM module whose Windows ABI and CRT constraints are aliases
+# of rules_rs's LLVM's.
+declare_platforms(
+    llvm = "@aliased_llvm",
+    targets = [
+        "x86_64-pc-windows-gnu",
+        "x86_64-pc-windows-gnullvm",
+        "x86_64-pc-windows-msvc",
+    ],
+)
+
+# A child of the MSVC platform that selects that LLVM's GNU ABI and MSVCRT.
+platform(
+    name = "x86_64-pc-windows-msvc_child_gnu",
+    constraint_values = [
+        "@aliased_llvm//constraints/windows/abi:gnu",
+        "@aliased_llvm//constraints/windows/crt:msvcrt",
+    ],
+    parents = [":x86_64-pc-windows-msvc"],
+    visibility = ["//visibility:public"],
+)

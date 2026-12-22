@@ -1,0 +1,19 @@
+--- a/rust/platform/triple_mappings.bzl
++++ b/rust/platform/triple_mappings.bzl
+@@ -585,6 +585,16 @@
+     Returns:
+         list: A list of constraints (each represented by a list of strings)
+     """
++    if target_triple == "riscv32i-unknown-none-elf":
++        return [
++            "@platforms//cpu:riscv32",
++            "@platforms//os:none",
++            "@renamed_rules_rs//:rv32i",
++            str(Label("@llvm//constraints/kernel/linux:6.12")),
++            "@llvm//constraints/fpu:vfpv4-d16",
++            # The same constraint as the line above's where llvm = "@fake_llvm".
++            "@fake_llvm//constraints/fpu:vfpv4-d16",
++        ]
+     if target_triple == "wasm32-wasi":
+         return [
+             "@platforms//cpu:wasm32",

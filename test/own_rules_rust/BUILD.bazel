@@ -1,0 +1,35 @@
+load("@rules_rs//rs/platforms:declare_platforms.bzl", "declare_platforms")
+
+# Platforms declared in a module with its own copy of rules_rust, whose
+# rules_rust constraints belong to that copy.
+declare_platforms(targets = [
+    "riscv32e-unknown-none-elf",
+    "wasm32-wasip2",
+])
+
+# A platform that overrides the WASI version of the platform it derives from.
+platform(
+    name = "wasm32_wasip2_child_wasip1",
+    constraint_values = ["@rules_rust//rust/platform:wasi_preview_1"],
+    parents = [":wasm32-wasip2"],
+    visibility = ["//visibility:public"],
+)
+
+# Constraints of this module's own copy of rules_rust.
+config_setting(
+    name = "rv32e",
+    constraint_values = ["@rules_rust//rust/platform:rv32e"],
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "wasi_preview_1",
+    constraint_values = ["@rules_rust//rust/platform:wasi_preview_1"],
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "wasi_preview_2",
+    constraint_values = ["@rules_rust//rust/platform:wasi_preview_2"],
+    visibility = ["//visibility:public"],
+)

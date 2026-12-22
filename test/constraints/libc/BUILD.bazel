@@ -1,0 +1,18 @@
+# Stands in for the libc constraint of an LLVM module that is the root module,
+# for //declare_platforms/root_llvm.
+constraint_setting(
+    name = "libc",
+    default_constraint_value = ":musl",
+)
+
+[
+    constraint_value(
+        name = value,
+        constraint_setting = ":libc",
+        visibility = ["//visibility:public"],
+    )
+    for value in [
+        "musl",
+        "unconstrained",
+    ]
+]

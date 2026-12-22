@@ -1,0 +1,16 @@
+constraint_setting(
+    name = "fpu",
+    default_constraint_value = "neon",
+)
+
+constraint_value(
+    name = "neon",
+    constraint_setting = ":fpu",
+    visibility = ["//visibility:public"],
+)
+
+constraint_value(
+    name = "vfpv4-d16",
+    constraint_setting = ":fpu",
+    visibility = ["//visibility:public"],
+)

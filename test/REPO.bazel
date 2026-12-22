@@ -1,3 +1,9 @@
 ignore_directories([
     "bazel-**/*",
+    # Separate modules, which declare repositories this one doesn't see.
+    "aliased_llvm",
+    "aliased_wasi_platforms",
+    "fake_llvm",
+    "own_rules_rust",
+    "renamed_rules_rs",
 ])

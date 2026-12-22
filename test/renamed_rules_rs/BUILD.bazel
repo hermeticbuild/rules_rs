@@ -1,0 +1,19 @@
+load("@rules_rs_by_another_name//rs/platforms:declare_platforms.bzl", "declare_platforms")
+
+# Platforms for triples whose constraints rules_rs and LLVM own, which this
+# module sees under other names or not at all, and for a triple that the
+# rules_rust patch gives a constraint this module owns.
+declare_platforms(targets = [
+    "armv7-unknown-linux-musleabihf",
+    "riscv32i-unknown-none-elf",
+    "x86_64-pc-windows-gnu",
+    "x86_64-unknown-linux-musl",
+])
+
+constraint_setting(name = "isa")
+
+constraint_value(
+    name = "rv32i",
+    constraint_setting = ":isa",
+    visibility = ["//visibility:public"],
+)

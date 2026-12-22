@@ -1,0 +1,14 @@
+constraint_setting(name = "abi")
+
+[
+    constraint_value(
+        name = value,
+        constraint_setting = ":abi",
+        visibility = ["//visibility:public"],
+    )
+    for value in [
+        "gnu",
+        "gnullvm",
+        "msvc",
+    ]
+]

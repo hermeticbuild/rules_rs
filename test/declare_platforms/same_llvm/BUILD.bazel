@@ -1,0 +1,8 @@
+load("@rules_rs//rs/platforms:declare_platforms.bzl", "declare_platforms")
+
+# Platforms that name the LLVM module rules_rs uses, which this module sees as
+# @llvm.
+declare_platforms(
+    llvm = "@llvm",
+    targets = ["x86_64-pc-windows-gnu"],
+)

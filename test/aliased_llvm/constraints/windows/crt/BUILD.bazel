@@ -1,0 +1,12 @@
+[
+    alias(
+        name = name,
+        actual = "@llvm//constraints/windows/crt:" + name,
+        visibility = ["//visibility:public"],
+    )
+    for name in [
+        "crt",
+        "msvcrt",
+        "ucrt",
+    ]
+]

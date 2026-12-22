@@ -74,6 +74,46 @@ local_path_override(
     path = "..",
 )
 
+# A module that sees rules_rs under another name and calls declare_platforms,
+# used only by //declare_platforms.
+bazel_dep(name = "renamed_rules_rs")
+local_path_override(
+    module_name = "renamed_rules_rs",
+    path = "renamed_rules_rs",
+)
+
+# A module with its own copy of rules_rust that calls declare_platforms, used
+# only by //declare_platforms.
+bazel_dep(name = "own_rules_rust")
+local_path_override(
+    module_name = "own_rules_rust",
+    path = "own_rules_rust",
+)
+
+# A module whose own copy of rules_rust aliases its WASI version to rules_rs's
+# copy's and calls declare_platforms, used only by //declare_platforms.
+bazel_dep(name = "aliased_wasi_platforms")
+local_path_override(
+    module_name = "aliased_wasi_platforms",
+    path = "aliased_wasi_platforms",
+)
+
+# An LLVM module whose Windows constraints are aliases of rules_rs's LLVM's,
+# used only by //declare_platforms.
+bazel_dep(name = "aliased_llvm", version = "0.0.0")
+local_path_override(
+    module_name = "aliased_llvm",
+    path = "aliased_llvm",
+)
+
+# Another LLVM module, which renamed_rules_rs declares platforms for, used only
+# by //declare_platforms.
+bazel_dep(name = "fake_llvm", version = "0.0.0")
+local_path_override(
+    module_name = "fake_llvm",
+    path = "fake_llvm",
+)
+
 rules_rust = use_extension("@rules_rs//rs:rules_rust.bzl", "rules_rust")
 use_repo(rules_rust, "rules_rust")
 

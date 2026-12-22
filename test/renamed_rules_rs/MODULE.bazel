@@ -1,0 +1,18 @@
+# A module that sees rules_rs under another name, and none of rules_rs's
+# dependencies, as another module might.
+
+module(name = "renamed_rules_rs")
+
+bazel_dep(name = "rules_rs", version = "0.0.0", repo_name = "rules_rs_by_another_name")
+
+# Another LLVM module, for //other_llvm.
+bazel_dep(name = "fake_llvm", version = "0.0.0")
+
+# A rules_rust patch, through rules_rs's documented hook, that gives a triple
+# a constraint only this module declares, pins one LLVM constraint and sets
+# another.
+rules_rust = use_extension("@rules_rs_by_another_name//rs:rules_rust.bzl", "rules_rust")
+rules_rust.patch(
+    patches = ["//:riscv32i_constraint.patch"],
+    strip = 1,
+)

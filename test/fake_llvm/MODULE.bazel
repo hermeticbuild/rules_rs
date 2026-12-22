@@ -1,0 +1,4 @@
+# Stands in for another version of the LLVM module, with the libc, PIE and
+# Windows constraints that declare_platforms sets for its C/C++ toolchains.
+
+module(name = "fake_llvm")

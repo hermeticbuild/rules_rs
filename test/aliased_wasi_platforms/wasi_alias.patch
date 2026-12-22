@@ -1,0 +1,28 @@
+--- a/rust/platform/BUILD.bazel
++++ b/rust/platform/BUILD.bazel
+@@ -9,19 +9,19 @@ declare_config_settings()
+ # WASI Preview version constraint settings
+ #
+ # TODO(https://github.com/bazelbuild/platforms/pull/123): Replace with upstream.
+-constraint_setting(
++alias(
+     name = "wasi_version",
+-    default_constraint_value = ":wasi_preview_1",
++    actual = "@rules_rs_rules_rust//rust/platform:wasi_version",
+ )
+ 
+-constraint_value(
++alias(
+     name = "wasi_preview_1",
+-    constraint_setting = ":wasi_version",
++    actual = "@rules_rs_rules_rust//rust/platform:wasi_preview_1",
+ )
+ 
+-constraint_value(
++alias(
+     name = "wasi_preview_2",
+-    constraint_setting = ":wasi_version",
++    actual = "@rules_rs_rules_rust//rust/platform:wasi_preview_2",
+ )
+ 
+ package_group(

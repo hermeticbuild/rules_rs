@@ -1,0 +1,13 @@
+[
+    alias(
+        name = name,
+        actual = "@llvm//constraints/windows/abi:" + name,
+        visibility = ["//visibility:public"],
+    )
+    for name in [
+        "abi",
+        "gnu",
+        "gnullvm",
+        "msvc",
+    ]
+]

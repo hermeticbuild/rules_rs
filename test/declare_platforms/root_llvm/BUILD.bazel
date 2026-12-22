@@ -1,0 +1,8 @@
+load("@rules_rs//rs/platforms:declare_platforms.bzl", "declare_platforms")
+
+# Platforms that name the root module, whose repository name is empty, as the
+# LLVM module.
+declare_platforms(
+    llvm = "@",
+    targets = ["x86_64-unknown-linux-gnu"],
+)

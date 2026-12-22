@@ -1,0 +1,16 @@
+constraint_setting(
+    name = "pie",
+    default_constraint_value = ":on",
+)
+
+[
+    constraint_value(
+        name = value,
+        constraint_setting = ":pie",
+        visibility = ["//visibility:public"],
+    )
+    for value in [
+        "off",
+        "on",
+    ]
+]

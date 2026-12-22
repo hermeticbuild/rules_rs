@@ -1,0 +1,7 @@
+# Stands in for another LLVM module whose Windows ABI and CRT settings and
+# values are aliases of those in the LLVM module rules_rs uses, as
+# declare_platforms requires on Windows.
+
+module(name = "aliased_llvm")
+
+bazel_dep(name = "llvm", version = "0.8.18")

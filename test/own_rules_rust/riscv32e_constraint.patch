@@ -1,0 +1,15 @@
+--- a/rust/platform/triple_mappings.bzl
++++ b/rust/platform/triple_mappings.bzl
+@@ -614,6 +614,12 @@
+             "@platforms//os:wasi",
+             "@rules_rust//rust/platform:wasi_preview_1",
+         ]
++    if target_triple == "riscv32e-unknown-none-elf":
++        return [
++            "@platforms//cpu:riscv32",
++            "@platforms//os:none",
++            "@rules_rust//rust/platform:rv32e",
++        ]
+     if target_triple == "wasm64-unknown-unknown":
+         return [
+             "@platforms//cpu:wasm64",

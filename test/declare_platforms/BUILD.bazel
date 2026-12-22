@@ -1,0 +1,225 @@
+load("@rules_rs//rs/platforms/config:declare_config_settings.bzl", "declare_config_settings")
+load(":declare_platforms_test.bzl", "aliased_llvm_windows_child_gnu_crt_test", "aliased_llvm_windows_child_gnu_rust_test", "aliased_llvm_windows_gnu_crt_test", "aliased_llvm_windows_gnu_rust_test", "aliased_llvm_windows_gnullvm_rust_test", "aliased_llvm_windows_msvc_rust_test", "aliased_wasip2_test", "armv7_musleabihf_test", "default_llvm_musl_libc_test", "other_llvm_fpu_test", "other_llvm_musl_libc_test", "other_llvm_musl_test", "other_llvm_pinned_kernel_test", "other_llvm_windows_child_gnu_rust_test", "other_llvm_windows_gnu_abi_test", "other_llvm_windows_gnu_crt_test", "other_llvm_windows_gnu_rust_test", "other_llvm_windows_gnullvm_rust_test", "other_llvm_windows_msvc_rust_test", "own_child_wasip1_test", "own_riscv32e_isa_test", "resolved_rust_target", "riscv32i_isa_test", "root_llvm_libc_test", "same_llvm_windows_gnu_test", "selected", "selected_aliased_wasi", "selected_fpu", "selected_isa", "selected_kernel", "selected_libc", "selected_own_isa", "selected_own_wasi", "selected_root_libc", "selected_triple", "selected_wasi", "selected_windows_abi", "selected_windows_crt", "x86_64_musl_test", "x86_64_windows_gnu_test")
+
+# declare_platforms, called in a module that sees rules_rs under another name
+# and doesn't see LLVM, declares platforms that match rules_rs's config
+# settings.
+selected(
+    name = "selected_triple",
+    tags = ["manual"],
+    value = selected_triple(),
+)
+
+armv7_musleabihf_test(
+    name = "armv7_musleabihf_test",
+    target_under_test = ":selected_triple",
+)
+
+x86_64_windows_gnu_test(
+    name = "x86_64_windows_gnu_test",
+    target_under_test = ":selected_triple",
+)
+
+x86_64_musl_test(
+    name = "x86_64_musl_test",
+    target_under_test = ":selected_triple",
+)
+
+# A constraint that a rules_rust patch adds, owned by the module that calls
+# declare_platforms, stays relative to that module.
+selected(
+    name = "selected_isa",
+    tags = ["manual"],
+    value = selected_isa(),
+)
+
+riscv32i_isa_test(
+    name = "riscv32i_isa_test",
+    target_under_test = ":selected_isa",
+)
+
+# declare_platforms, called in a module with its own copy of rules_rust,
+# leaves that copy's constraints as the module supplies them. A child platform
+# that sets that copy's WASI Preview 1 gets Preview 1 in both copies, and a
+# constraint that only that copy declares resolves there.
+selected(
+    name = "selected_wasi",
+    tags = ["manual"],
+    value = selected_wasi(),
+)
+
+selected(
+    name = "selected_own_wasi",
+    tags = ["manual"],
+    value = selected_own_wasi(),
+)
+
+selected(
+    name = "selected_own_isa",
+    tags = ["manual"],
+    value = selected_own_isa(),
+)
+
+own_child_wasip1_test(
+    name = "own_child_wasip1_test",
+    target_under_test = ":selected_wasi",
+)
+
+own_child_wasip1_test(
+    name = "own_child_wasip1_own_test",
+    target_under_test = ":selected_own_wasi",
+)
+
+own_riscv32e_isa_test(
+    name = "own_riscv32e_isa_test",
+    target_under_test = ":selected_own_isa",
+)
+
+# A module whose copy of rules_rust aliases its WASI version to rules_rs's
+# copy's, as declare_platforms recommends, gets WASI Preview 2 platforms that
+# match rules_rs's config settings and its own copy's alike.
+selected(
+    name = "selected_aliased_wasi",
+    tags = ["manual"],
+    value = selected_aliased_wasi(),
+)
+
+aliased_wasip2_test(
+    name = "aliased_wasip2_test",
+    target_under_test = ":selected_wasi",
+)
+
+aliased_wasip2_test(
+    name = "aliased_wasip2_own_test",
+    target_under_test = ":selected_aliased_wasi",
+)
+
+# declare_platforms sets the libc constraint of the LLVM module it's given, and
+# by default rules_rs's, while rules_rs's config settings still match.
+selected(
+    name = "selected_libc",
+    tags = ["manual"],
+    value = selected_libc(),
+)
+
+other_llvm_musl_libc_test(
+    name = "other_llvm_musl_libc_test",
+    target_under_test = ":selected_libc",
+)
+
+other_llvm_musl_test(
+    name = "other_llvm_musl_test",
+    target_under_test = ":selected_triple",
+)
+
+default_llvm_musl_libc_test(
+    name = "default_llvm_musl_libc_test",
+    target_under_test = ":selected_libc",
+)
+
+# On Windows, declare_platforms sets the ABI and CRT constraints of the LLVM
+# module it's given instead of rules_rs's LLVM's. Unless that module's are
+# aliases of rules_rs's LLVM's, no Rust toolchain matches, even for a child
+# platform that overrides the ABI and CRT. With aliases, the Rust toolchain and
+# the C/C++ toolchains see one ABI and CRT. Naming rules_rs's LLVM changes
+# nothing.
+selected(
+    name = "selected_windows_abi",
+    tags = ["manual"],
+    value = selected_windows_abi(),
+)
+
+selected(
+    name = "selected_windows_crt",
+    tags = ["manual"],
+    value = selected_windows_crt(),
+)
+
+resolved_rust_target(
+    name = "resolved_rust_target",
+    tags = ["manual"],
+)
+
+other_llvm_windows_gnu_abi_test(
+    name = "other_llvm_windows_gnu_abi_test",
+    target_under_test = ":selected_windows_abi",
+)
+
+other_llvm_windows_gnu_crt_test(
+    name = "other_llvm_windows_gnu_crt_test",
+    target_under_test = ":selected_windows_crt",
+)
+
+[
+    test(
+        name = name,
+        target_under_test = ":resolved_rust_target",
+    )
+    for name, test in [
+        ("other_llvm_windows_gnu_rust_test", other_llvm_windows_gnu_rust_test),
+        ("other_llvm_windows_gnullvm_rust_test", other_llvm_windows_gnullvm_rust_test),
+        ("other_llvm_windows_msvc_rust_test", other_llvm_windows_msvc_rust_test),
+        ("other_llvm_windows_child_gnu_rust_test", other_llvm_windows_child_gnu_rust_test),
+        ("aliased_llvm_windows_gnu_rust_test", aliased_llvm_windows_gnu_rust_test),
+        ("aliased_llvm_windows_gnullvm_rust_test", aliased_llvm_windows_gnullvm_rust_test),
+        ("aliased_llvm_windows_msvc_rust_test", aliased_llvm_windows_msvc_rust_test),
+        ("aliased_llvm_windows_child_gnu_rust_test", aliased_llvm_windows_child_gnu_rust_test),
+    ]
+]
+
+aliased_llvm_windows_gnu_crt_test(
+    name = "aliased_llvm_windows_gnu_crt_test",
+    target_under_test = ":selected_windows_crt",
+)
+
+aliased_llvm_windows_child_gnu_crt_test(
+    name = "aliased_llvm_windows_child_gnu_crt_test",
+    target_under_test = ":selected_windows_crt",
+)
+
+# declare_platforms names the given LLVM for an apparent LLVM label that a
+# rules_rust patch adds, and leaves one the patch pins with a canonical label.
+selected(
+    name = "selected_kernel",
+    tags = ["manual"],
+    value = selected_kernel(),
+)
+
+other_llvm_pinned_kernel_test(
+    name = "other_llvm_pinned_kernel_test",
+    target_under_test = ":selected_kernel",
+)
+
+# Checks the FPU of @fake_llvm, like @renamed_rules_rs//other_llvm's platform.
+declare_config_settings(
+    llvm = "@fake_llvm",
+    targets = ["riscv32i-unknown-none-elf"],
+)
+
+selected(
+    name = "selected_fpu",
+    tags = ["manual"],
+    value = selected_fpu(),
+)
+
+other_llvm_fpu_test(
+    name = "other_llvm_fpu_test",
+    target_under_test = ":selected_fpu",
+)
+
+same_llvm_windows_gnu_test(
+    name = "same_llvm_windows_gnu_test",
+    target_under_test = ":selected_triple",
+)
+
+# declare_platforms honors an LLVM module that is the root module.
+selected(
+    name = "selected_root_libc",
+    tags = ["manual"],
+    value = selected_root_libc(),
+)
+
+root_llvm_libc_test(
+    name = "root_llvm_libc_test",
+    target_under_test = ":selected_root_libc",
+)

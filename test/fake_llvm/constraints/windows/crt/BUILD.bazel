@@ -1,0 +1,7 @@
+constraint_setting(name = "crt")
+
+constraint_value(
+    name = "msvcrt",
+    constraint_setting = ":crt",
+    visibility = ["//visibility:public"],
+)

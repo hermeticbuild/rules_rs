@@ -4,12 +4,42 @@ load(
     _triple_to_constraint_set = "triple_to_constraint_set",
 )
 
+# declare_platforms and the other helpers that use these constraint sets may
+# run in any module's package, where string labels resolve in that module's
+# repository mapping. It may see rules_rs and its dependencies under other
+# names, or not at all, so their labels are canonical. Other labels stay as
+# written: those of rules_rust check constraints, such as the WASI version,
+# that the caller's copy owns, and a patched rules_rust may add constraints
+# that only the caller sees.
+_CANONICAL_REPOSITORIES = {
+    "@%s//" % name: "@@%s//" % label.repo_name
+    for name, label in {
+        "apple_support": Label("@apple_support//:BUILD"),
+        "llvm": Label("@llvm//:BUILD"),
+        "platforms": Label("@platforms//:BUILD"),
+        "rules_rs": Label("//:BUILD"),
+    }.items()
+}
+
+def _canonicalize(constraints, llvm = None):
+    repositories = _CANONICAL_REPOSITORIES
+    if llvm != None:
+        repositories = repositories | {"@llvm//": llvm}
+    canonical = []
+    for constraint in constraints:
+        for prefix, repository in repositories.items():
+            if constraint.startswith(prefix):
+                constraint = repository + constraint.removeprefix(prefix)
+                break
+        canonical.append(constraint)
+    return canonical
+
 _RISCV_ISA_CONSTRAINTS = {
     "riscv32imac-unknown-none-elf": "@rules_rs//rs/platforms/constraints:rv32imac",
     "riscv32imc-unknown-none-elf": "@rules_rs//rs/platforms/constraints:rv32imc",
 }
 
-def triple_to_rust_constraint_set(target_triple):
+def _rust_constraints(target_triple):
     constraints = _triple_to_constraint_set(target_triple)
     t = triple(target_triple)
 
@@ -46,10 +76,65 @@ def triple_to_rust_constraint_set(target_triple):
 
     return constraints
 
-def triple_to_constraint_set(target_triple):
-    constraints = triple_to_rust_constraint_set(target_triple)
-    t = triple(target_triple)
+def unique_constraints(constraints):
+    """Returns `constraints` without repeats, as the calling package resolves them.
 
+    Two labels can name the same constraint, which Bazel rejects in a platform
+    or config setting, once `declare_platforms`'s `llvm` maps them or the
+    caller's repository mapping does.
+
+    Args:
+      constraints: Constraint labels.
+
+    Returns:
+      A list of labels.
+    """
+    return list({native.package_relative_label(c): None for c in constraints})
+
+def llvm_repository(llvm):
+    """Returns the canonical name of the repository of an LLVM module.
+
+    Args:
+      llvm: The repository of the LLVM module, as the calling package sees it,
+        such as `"@llvm"`, or None for the one rules_rs uses.
+
+    Returns:
+      The canonical repository name, or None.
+    """
+    return native.package_relative_label(llvm + "//:BUILD").repo_name if llvm != None else None
+
+def _llvm_prefix(llvm_repository):
+    # The root module's repository name is empty.
+    return "@@%s//" % llvm_repository if llvm_repository != None else None
+
+def triple_to_rust_constraint_set(target_triple, llvm_repository = None):
+    """Returns the constraints of a config setting for a target triple.
+
+    Args:
+      target_triple: The target triple.
+      llvm_repository: The canonical name of the repository of the LLVM module
+        that the platforms' apparent `@llvm//` labels name, if it isn't the one
+        rules_rs uses.
+
+    Returns:
+      A list of constraint labels.
+    """
+    return _canonicalize(_rust_constraints(target_triple), llvm = _llvm_prefix(llvm_repository))
+
+def triple_to_constraint_set(target_triple, llvm_repository = None):
+    """Returns the constraints of a platform for a target triple.
+
+    Args:
+      target_triple: The target triple.
+      llvm_repository: The canonical name of the repository of the LLVM module
+        whose C/C++ toolchains the platform selects, if it isn't the one rules_rs
+        uses.
+
+    Returns:
+      A list of constraint labels.
+    """
+    constraints = _rust_constraints(target_triple)
+    t = triple(target_triple)
     if t.system in ("linux", "nixos"):
         if t.abi == "musl" or "musl" in target_triple:
             # Rustc passes `-no-pie` on musl so make sure we align.
@@ -61,7 +146,7 @@ def triple_to_constraint_set(target_triple):
             # toolchains when used directly.
             constraints.append("@llvm//constraints/libc:unconstrained")
 
-    return constraints
+    return _canonicalize(constraints, llvm = _llvm_prefix(llvm_repository))
 
 SUPPORTED_EXEC_TRIPLES = [
     "x86_64-unknown-linux-gnu",

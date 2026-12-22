@@ -1,0 +1,26 @@
+# A module with its own copy of rules_rust, from rules_rs's rules_rust extension
+# re-exported here, as another module might.
+
+module(name = "own_rules_rust")
+
+bazel_dep(name = "apple_support", version = "1.24.1")
+bazel_dep(name = "bazel_lib", version = "3.0.0")
+bazel_dep(name = "bazel_skylib", version = "1.4.1")
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "rules_rs", version = "0.0.0")
+
+# This module's own copy, which declares a constraint rules_rs's copy doesn't.
+rules_rust = use_extension("//:extensions.bzl", "rules_rust")
+rules_rust.patch(
+    patches = ["//:rv32e_value.patch"],
+    strip = 1,
+)
+use_repo(rules_rust, "rules_rust")
+
+# A patch to rules_rs's copy, through rules_rs's documented hook, that gives a
+# triple that constraint, named as this module sees it.
+rules_rs_rules_rust = use_extension("@rules_rs//rs:rules_rust.bzl", "rules_rust")
+rules_rs_rules_rust.patch(
+    patches = ["//:riscv32e_constraint.patch"],
+    strip = 1,
+)

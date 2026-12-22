@@ -1,0 +1,18 @@
+--- a/rust/platform/BUILD.bazel
++++ b/rust/platform/BUILD.bazel
+@@ -24,6 +24,15 @@ constraint_value(
+     constraint_setting = ":wasi_version",
+ )
+ 
++# A constraint only this module's copy of rules_rust declares, which a patch
++# to rules_rs's copy's triple mappings names.
++constraint_setting(name = "isa")
++
++constraint_value(
++    name = "rv32e",
++    constraint_setting = ":isa",
++)
++
+ package_group(
+     name = "function_transition_allowlist",
+     packages = [

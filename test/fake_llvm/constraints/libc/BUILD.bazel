@@ -1,0 +1,16 @@
+constraint_setting(
+    name = "libc",
+    default_constraint_value = ":unconstrained",
+)
+
+[
+    constraint_value(
+        name = value,
+        constraint_setting = ":libc",
+        visibility = ["//visibility:public"],
+    )
+    for value in [
+        "musl",
+        "unconstrained",
+    ]
+]

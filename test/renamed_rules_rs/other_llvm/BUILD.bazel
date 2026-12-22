@@ -1,0 +1,26 @@
+load("@rules_rs_by_another_name//rs/platforms:declare_platforms.bzl", "declare_platforms")
+
+# Platforms for the C/C++ toolchains of another LLVM module than the one
+# rules_rs uses, whose Windows constraints aren't aliases of rules_rs's LLVM's.
+declare_platforms(
+    llvm = "@fake_llvm",
+    targets = [
+        "riscv32i-unknown-none-elf",
+        "x86_64-pc-windows-gnu",
+        "x86_64-pc-windows-gnullvm",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu",
+        "x86_64-unknown-linux-musl",
+    ],
+)
+
+# A child of the MSVC platform that selects that LLVM's GNU ABI and MSVCRT.
+platform(
+    name = "x86_64-pc-windows-msvc_child_gnu",
+    constraint_values = [
+        "@fake_llvm//constraints/windows/abi:gnu",
+        "@fake_llvm//constraints/windows/crt:msvcrt",
+    ],
+    parents = [":x86_64-pc-windows-msvc"],
+    visibility = ["//visibility:public"],
+)

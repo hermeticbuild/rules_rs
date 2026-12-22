@@ -1,0 +1,12 @@
+load("@rules_rs//rs/platforms:declare_platforms.bzl", "declare_platforms")
+
+# Platforms declared in a module whose own copy of rules_rust aliases its WASI
+# version to rules_rs's copy's.
+declare_platforms(targets = ["wasm32-wasip2"])
+
+# The WASI version of this module's own copy of rules_rust.
+config_setting(
+    name = "wasi_preview_2",
+    constraint_values = ["@rules_rust//rust/platform:wasi_preview_2"],
+    visibility = ["//visibility:public"],
+)
