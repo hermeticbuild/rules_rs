@@ -20,7 +20,7 @@ load(
     _normalize_path = "normalize_path",
 )
 load("//rs/private:crate_repository.bzl", "crate_repository", "local_crate_repository")
-load("//rs/private:downloader.bzl", "download_metadata_for_git_crates", "new_downloader_state", "parse_git_url", "start_crate_downloads", "start_github_download", _read_member_manifest = "read_member_manifest")
+load("//rs/private:downloader.bzl", "download_metadata_for_git_crates", "git_fact_key", "new_downloader_state", "parse_git_url", "start_crate_downloads", "start_github_download", _read_member_manifest = "read_member_manifest")
 load("//rs/private:git_cargo_workspace_repository.bzl", "git_cargo_workspace_repository")
 load("//rs/private:git_crate_metadata_repository.bzl", "git_crate_metadata_repository")
 load("//rs/private:lint_flags.bzl", "cargo_toml_lint_flags", "workspace_cargo_toml_lint_flags")
@@ -781,7 +781,7 @@ def _crate_impl(mctx):
                             source,
                         ))
                     package["git_source"] = parse_git_url(source)
-                    key = source + "_" + package["name"]
+                    key = git_fact_key(source, package)
                 elif source.startswith("path+"):
                     continue
                 else:
