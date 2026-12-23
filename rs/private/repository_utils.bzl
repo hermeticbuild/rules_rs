@@ -1,7 +1,7 @@
 load("@bazel_skylib//lib:paths.bzl", "paths")
 load(":cargo_toml_utils.bzl", "cargo_toml_is_proc_macro")
 load(":cargo_workspace_graph.bzl", "relative_to_workspace")
-load(":select_utils.bzl", "compute_select", "platform_label")
+load(":select_utils.bzl", "compute_select", "items_by_platform_label", "platform_label")
 load(":semver.bzl", "parse_full_version")
 
 # Bazel 8 does not define attr.label_list_dict.
@@ -23,26 +23,29 @@ def render_select(non_platform_items, platform_items, use_legacy_rules_rust_plat
         platform: [str(item) for item in items]
         for platform, items in platform_items.items()
     }
-    common_items, branches = compute_select(non_platform_items, platform_items)
+    common_items, branches = compute_select(
+        non_platform_items,
+        items_by_platform_label(platform_items, use_legacy_rules_rust_platforms),
+    )
     common_items = list(common_items)
 
     if not branches:
         return common_items, ""
 
-    branches = [(platform_label(k, use_legacy_rules_rust_platforms), repr(v)) for k, v in branches.items()]
+    branches = [(label, repr(items)) for label, items in branches.items()]
     branches.append(("//conditions:default", "[],"))
 
     return common_items, _format_branches(branches)
 
 def render_select_build_script_env(platform_items, use_legacy_rules_rust_platforms):
-    branches = [
-        (platform_label(triple, use_legacy_rules_rust_platforms), items)
-        for triple, items in platform_items.items()
-    ]
-
-    if not branches:
+    if not platform_items:
         return ""
 
+    by_label = {}
+    for triple, items in platform_items.items():
+        by_label.setdefault(platform_label(triple, use_legacy_rules_rust_platforms), []).append(items)
+
+    branches = [(label, " | ".join(items)) for label, items in by_label.items()]
     branches.append(("//conditions:default", "{},"))
 
     return _format_branches(branches)
@@ -317,11 +320,15 @@ _RUST_CRATE_MACRO_CALL = """{indent}rust_crate(
 def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", indent = "", skip_deps_verification = False):
     # We keep conditional_crate_features unrendered here because it must be treated specially for build scripts.
     # See `rs/private/rust_crate.bzl` for details.
+    use_legacy_rules_rust_platforms = attr.use_legacy_rules_rust_platforms
+    features_by_label = items_by_platform_label(attr.crate_features_select, use_legacy_rules_rust_platforms)
     crate_features, conditional_crate_features = compute_select(
         _exclude_deps_from_features(attr.crate_features),
-        {platform: _exclude_deps_from_features(features) for platform, features in attr.crate_features_select.items()},
+        {
+            triple: _exclude_deps_from_features(features_by_label[platform_label(triple, use_legacy_rules_rust_platforms)])
+            for triple in attr.crate_features_select
+        },
     )
-    use_legacy_rules_rust_platforms = attr.use_legacy_rules_rust_platforms
     build_deps, conditional_build_deps = render_select(attr.build_script_deps, attr.build_script_deps_select, use_legacy_rules_rust_platforms)
     build_script_compile_data = [str(label) for label in getattr(attr, "build_script_compile_data", [])]
     build_script_data, conditional_build_script_data = render_select(attr.build_script_data, attr.build_script_data_select, use_legacy_rules_rust_platforms)

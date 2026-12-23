@@ -214,6 +214,31 @@ crate.from_cargo(
 )
 use_repo(crate, "external_path_dependency")
 
+# The legacy platforms have one label for GNU and musl.
+crate.from_cargo(
+    name = "legacy_platforms",
+    cargo_lock = "@external_workspace//:Cargo.lock",
+    cargo_toml = "@external_workspace//:Cargo.toml",
+    incompatible_no_root_alias_targets = True,
+    incompatible_no_root_crate_data = True,
+    platform_triples = [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-unknown-linux-musl",
+        "x86_64-pc-windows-gnullvm",
+    ],
+    use_legacy_rules_rust_platforms = True,
+)
+crate.annotation_select(
+    build_script_env = {"LIBC": "any"},
+    crate = "runtime",
+    repositories = ["legacy_platforms"],
+    triples = [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-unknown-linux-musl",
+    ],
+)
+use_repo(crate, "legacy_platforms")
+
 # Workspace member whose Cargo.toml lives at the bazel workspace root.
 crate.from_cargo(
     name = "root_package",

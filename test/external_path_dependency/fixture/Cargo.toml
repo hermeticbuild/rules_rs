@@ -9,3 +9,6 @@ vendored-dependency = { path = "vendor/dependency" }
 [workspace]
 exclude = ["vendor/dependency"]
 resolver = "2"
+
+[patch.crates-io]
+runtime = { path = "vendor/runtime" }
