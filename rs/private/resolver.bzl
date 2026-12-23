@@ -95,7 +95,8 @@ def _sorted_by_triple(masks, bits):
         for triple, bit in bits.items()
     }
 
-_MAX_ROUNDS = 200
+# Starlark has no unbounded loops. Each round but the last enables something, so resolution ends.
+_MAX_ROUNDS = 1 << 30
 
 def resolve(mctx, packages, platforms, debug):
     # Each feature maps to the platforms that enable it. Propagate those
@@ -141,8 +142,6 @@ def resolve(mctx, packages, platforms, debug):
         if not changed:
             break
         dirty = sorted(changed)
-    if changed:
-        fail("Resolution did not converge after %s rounds! This is likely a bug in rules_rs, please report it to github.com/hermeticbuild/rules_rs" % _MAX_ROUNDS)
 
     for state in states:
         resolution = state.resolution
