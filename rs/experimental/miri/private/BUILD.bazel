@@ -1,5 +1,6 @@
 load("@bazel_lib//:bzl_library.bzl", "bzl_library")
 load("//rs:rust_binary.bzl", "rust_binary")
+load("//rs:rust_test.bzl", "rust_test")
 
 package(default_visibility = ["//rs/experimental/miri:__pkg__"])
 
@@ -7,6 +8,12 @@ rust_binary(
     name = "miri_test_runner",
     srcs = ["miri_test_runner.rs"],
     crate_name = "miri_test_runner",
+    edition = "2024",
+)
+
+rust_test(
+    name = "miri_test_runner_test",
+    crate = ":miri_test_runner",
     edition = "2024",
 )
 
