@@ -52,10 +52,13 @@ def _resolve_features(state, states, dirty, platforms, debug):
                 unmatched &= ~matches
                 optional = dep.get("optional")
                 if optional and weak:
-                    matches &= features.get(dep_name, 0) | features.get("dep:" + dep_name, 0)
+                    matches &= features.get("dep:" + dep_name, 0)
                 _enable(states[dep["package_index"]], feature, matches, dirty)
                 if optional and not weak:
-                    _enable(state, dep_name, matches, dirty)
+                    # Cargo also enables a feature with this name, if there is one.
+                    _enable(state, "dep:" + dep_name, matches, dirty)
+                    if dep_name in state.resolution.possible_features:
+                        _enable(state, dep_name, matches, dirty)
             if debug and unmatched:
                 print("Skipping enabling subfeature", implication, "for", state.package["name"], "@", state.package["version"], "on", [t for t, bit in platforms.bits.items() if unmatched & bit])
 
@@ -65,7 +68,7 @@ def _resolve_dependencies(state, pending, states, dirty, platforms):
         active = mask
         name = dep["name"]
         if dep.get("optional"):
-            active &= state.features.get(name, 0) | state.features.get("dep:" + name, 0)
+            active &= state.features.get("dep:" + name, 0)
         feature_cfg = active and dep.get("feature_cfg")
         if feature_cfg:
             active = _cfg_platforms(feature_cfg, active, state.features, platforms)

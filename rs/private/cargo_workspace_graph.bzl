@@ -186,16 +186,20 @@ def cargo_toml_dependencies(cargo_toml_json, workspace_cargo_toml_json = None):
 
     return dependencies
 
-def cargo_toml_fact(cargo_toml_json, workspace_cargo_toml_json = None, strip_prefix = ""):
-    dependencies = cargo_toml_dependencies(cargo_toml_json, workspace_cargo_toml_json)
-    features = dict(cargo_toml_json.get("features", {}))
+def _with_implicit_features(features, dependencies):
+    """Adds the feature that Cargo defines for each optional dependency that no feature lists with `dep:`."""
+    features = dict(features)
     explicit = set([value for values in features.values() for value in values if value.startswith("dep:")])
     for dependency in dependencies:
         name = dependency["name"]
         if dependency.get("optional") and "dep:" + name not in explicit:
             features.setdefault(name, ["dep:" + name])
+    return features
+
+def cargo_toml_fact(cargo_toml_json, workspace_cargo_toml_json = None, strip_prefix = ""):
+    dependencies = cargo_toml_dependencies(cargo_toml_json, workspace_cargo_toml_json)
     return dict(
-        features = features,
+        features = _with_implicit_features(cargo_toml_json.get("features", {}), dependencies),
         dependencies = dependencies,
         strip_prefix = strip_prefix,
     )
@@ -368,7 +372,10 @@ def resolve_package_facts(packages, facts_by_fq_crate, *, dep_converter = None, 
             converter = dep_converter,
             skip_internal_rustc_placeholder_crates = skip_internal_rustc_placeholder_crates,
         )
-        feature_resolutions = new_feature_resolutions(package_index, possible_deps, package_info.get("features", {}))
+
+        # Registry metadata omits the implicit features.
+        features = _with_implicit_features(package_info.get("features", {}), possible_deps)
+        feature_resolutions = new_feature_resolutions(package_index, possible_deps, features)
         package["feature_resolutions"] = feature_resolutions
         feature_resolutions_by_fq_crate[fq] = feature_resolutions
 
@@ -643,8 +650,7 @@ def workspace_dep_data(
             optional = dep.get("optional")
             for triple in match:
                 if optional and feature_resolutions:
-                    triple_features = feature_resolutions.features_enabled[triple]
-                    if dep_name not in triple_features and ("dep:" + dep_name) not in triple_features:
+                    if ("dep:" + dep_name) not in feature_resolutions.features_enabled[triple]:
                         continue
 
                 target_deps[triple].add(bazel_target)

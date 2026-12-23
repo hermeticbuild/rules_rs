@@ -568,6 +568,33 @@ def _dependency_kinds_share_a_name_impl(ctx):
 
 dependency_kinds_share_a_name_test = unittest.make(_dependency_kinds_share_a_name_impl)
 
+# The expected values match `cargo tree --format '{p} {f}'`.
+def _dependency_feature_names_impl(ctx):
+    env = unittest.begin(ctx)
+    triple = "x86_64-unknown-linux-gnu"
+    optional = {"package": "codec", "optional": True, "default_features": False}
+    for features, enabled, expected_features, uses_codec, codec_features in [
+        # `dep:` hides the implicit feature.
+        ({"on": ["backend/simd"], "other": ["dep:backend"]}, "on", ["on"], True, ["simd"]),
+        # A registry index does not list the implicit feature.
+        ({"on": ["backend/simd"]}, "on", ["backend", "on"], True, ["simd"]),
+        # An explicit feature with the name of the dependency is separate from it.
+        ({"on": ["backend/simd"], "other": ["dep:backend"], "backend": ["more"], "more": []}, "on", ["backend", "more", "on"], True, ["simd"]),
+        ({"other": ["dep:backend"], "backend": ["more"], "more": []}, "backend", ["backend", "more"], False, []),
+    ]:
+        codec, consumer = _resolve_codec_dependency(
+            [triple],
+            dependency = optional | {"name": "backend"},
+            features = features,
+            crate_features_select = {triple: [enabled]},
+        )
+        asserts.equals(env, expected_features, [f for f in consumer.features_enabled[triple] if not f.startswith("dep:")])
+        asserts.equals(env, ["//codec-1"] if uses_codec else [], consumer.deps[triple])
+        asserts.equals(env, codec_features, codec.features_enabled[triple])
+    return unittest.end(env)
+
+dependency_feature_names_test = unittest.make(_dependency_feature_names_impl)
+
 def cargo_workspace_graph_tests():
     return unittest.suite(
         "cargo_workspace_graph_tests",
@@ -586,4 +613,5 @@ def cargo_workspace_graph_tests():
         split_lockfile_packages_finds_local_package_paths_test,
         optional_dependency_features_test,
         dependency_kinds_share_a_name_test,
+        dependency_feature_names_test,
     )
