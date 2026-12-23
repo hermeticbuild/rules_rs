@@ -8,6 +8,7 @@ rust_binary(
     srcs = ["miri_test_runner.rs"],
     crate_name = "miri_test_runner",
     edition = "2024",
+    deps = ["@rules_rust//rust/runfiles"],
 )
 
 bzl_library(

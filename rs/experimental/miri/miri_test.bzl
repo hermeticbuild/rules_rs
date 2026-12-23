@@ -20,13 +20,21 @@ def _crate_root(ctx):
 
     fail("miri_test requires crate_root when srcs does not contain main.rs or lib.rs")
 
-def _extern_arg(dep):
-    return ["--extern", "{}={}".format(dep.name, dep.output.short_path)]
+# The runner reads its arguments file line by line. A line starting with "="
+# is a literal argument. A line "<kind><prefix>\t<path>" is the prefix followed
+# by the runfile at rlocation path <path> ("f"), or by the directory that
+# contains it ("d"), so the test runs with or without a runfiles tree.
+def _literal(arg):
+    return "=" + arg
 
-def _short_path_dirname(file):
-    path = file.short_path
-    idx = path.rfind("/")
-    return path[:idx] if idx != -1 else "."
+def _runfile(file, prefix = ""):
+    return "f{}\t{}".format(prefix, launcher.to_rlocation_path(file))
+
+def _extern_args(dep):
+    return [_literal("--extern"), _runfile(dep.output, dep.name + "=")]
+
+def _dependency_dir(file):
+    return "d-Ldependency=\t" + launcher.to_rlocation_path(file)
 
 def _declare_test_executable(ctx):
     name = ctx.label.name
@@ -92,30 +100,32 @@ def _write_runner_args(ctx, toolchain, crate_root, crate_args, direct_deps):
     args = ctx.actions.args()
     args.set_param_file_format("multiline")
     args.add_all([
-        toolchain.miri.short_path,
-        "--sysroot",
-        toolchain.miri_sysroot.short_path,
-        crate_root.short_path,
+        _runfile(toolchain.miri),
+        _literal("--sysroot"),
+        _runfile(toolchain.miri_sysroot),
+        _runfile(crate_root),
     ])
-    args.add_all(crate_args)
-    args.add_all(direct_deps, map_each = _extern_arg)
+    args.add_all(crate_args, map_each = _literal)
+    args.add_all(direct_deps, map_each = _extern_args)
     args.add_all(
         miri_transitive_outputs(direct_deps),
-        map_each = _short_path_dirname,
-        format_each = "-Ldependency=%s",
+        map_each = _dependency_dir,
         uniquify = True,
     )
-    args.add_all(ctx.attr.rustc_flags)
-    args.add_all(ctx.attr.miri_flags)
-    args.add("--")
-    args.add_all(ctx.attr.args)
+    args.add_all(ctx.attr.rustc_flags, map_each = _literal)
+    args.add_all(ctx.attr.miri_flags, map_each = _literal)
+    args.add(_literal("--"))
+    args.add_all(ctx.attr.args, map_each = _literal)
     ctx.actions.write(args_file, args)
     return args_file
 
 def _launcher_args(ctx, args_file):
     embedded_args, transformed_args = launcher.args_from_entrypoint(ctx.executable._runner)
-    embedded_args.append("@" + args_file.short_path)
-    return embedded_args, transformed_args
+    return launcher.append_runfile(
+        file = args_file,
+        embedded_args = embedded_args,
+        transformed_args = transformed_args,
+    )
 
 def _miri_test_impl(ctx):
     toolchain = ctx.toolchains[MIRI_TOOLCHAIN_TYPE]
