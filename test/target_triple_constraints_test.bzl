@@ -28,7 +28,19 @@ _target_triples_transition = transition(
     ],
 )
 
+_MatchingTriplesInfo = provider("The target triples whose config_setting matches.", fields = ["triples"])
+
+_matching_triples = rule(
+    implementation = lambda ctx: _MatchingTriplesInfo(triples = ctx.attr.triples),
+    attrs = {"triples": attr.string_list()},
+)
+
 def _analyze_target_triples_impl(ctx):
+    for target_triple, target in ctx.split_attr.matching_triples.items():
+        triples = target[_MatchingTriplesInfo].triples
+        if triples != [target_triple]:
+            fail("The platform %s matches the config_settings of %s" % (target_triple, triples))
+
     marker = ctx.actions.declare_file(ctx.label.name + ".marker")
     ctx.actions.write(marker, "\n".join(sorted(ctx.split_attr.target.keys())))
     return [DefaultInfo(files = depset([marker]))]
@@ -36,6 +48,11 @@ def _analyze_target_triples_impl(ctx):
 _analyze_target_triples = rule(
     implementation = _analyze_target_triples_impl,
     attrs = {
+        "matching_triples": attr.label(
+            cfg = _target_triples_transition,
+            mandatory = True,
+            providers = [_MatchingTriplesInfo],
+        ),
         "target": attr.label(
             cfg = _target_triples_transition,
             mandatory = True,
@@ -53,8 +70,22 @@ def target_triple_constraints_test(name = "target_triple_constraints_test"):
         tags = ["manual"],
     )
 
+    # A select() without a branch for the most specific triple would use that of any other match.
+    triples = []
+    for target_triple in ALL_TARGET_TRIPLES:
+        triples = triples + select({
+            "@rules_rs//rs/platforms/config:" + target_triple: [target_triple],
+            "//conditions:default": [],
+        })
+    _matching_triples(
+        name = "matching_target_triples",
+        tags = ["manual"],
+        triples = triples,
+    )
+
     _analyze_target_triples(
         name = "analyze_target_triples_with_additional_constraints",
+        matching_triples = ":matching_target_triples",
         target = ":target_triple_constraints_rust_library",
         tags = ["manual"],
     )
