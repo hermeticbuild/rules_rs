@@ -214,7 +214,7 @@ crate.from_cargo(
 )
 use_repo(crate, "external_path_dependency")
 
-# The legacy platforms have one label for GNU and musl.
+# The legacy platforms have one label for GNU and musl, and one for MSVC and gnullvm.
 crate.from_cargo(
     name = "legacy_platforms",
     cargo_lock = "@external_workspace//:Cargo.lock",
@@ -225,6 +225,7 @@ crate.from_cargo(
         "x86_64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl",
         "x86_64-pc-windows-gnullvm",
+        "x86_64-pc-windows-msvc",
     ],
     use_legacy_rules_rust_platforms = True,
 )
@@ -238,6 +239,38 @@ crate.annotation_select(
     ],
 )
 use_repo(crate, "legacy_platforms")
+
+# Flags must keep their order, even if several lists have the same one.
+crate.annotation(
+    crate = "runtime",
+    repositories = [
+        "external_path_dependency",
+        "legacy_platforms",
+    ],
+    rustc_flags = [
+        "-C",
+        "opt-level=2",
+    ],
+)
+
+[
+    crate.annotation_select(
+        crate = "runtime",
+        repositories = [
+            "external_path_dependency",
+            "legacy_platforms",
+        ],
+        rustc_flags = [
+            "-C",
+            flag,
+        ],
+        triples = [triple],
+    )
+    for triple, flag in [
+        ("x86_64-unknown-linux-gnu", "force-frame-pointers=yes"),
+        ("x86_64-pc-windows-gnullvm", "force-unwind-tables=yes"),
+    ]
+]
 
 # Workspace member whose Cargo.toml lives at the bazel workspace root.
 crate.from_cargo(

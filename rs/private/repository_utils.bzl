@@ -37,16 +37,19 @@ def render_select(non_platform_items, platform_items, use_legacy_rules_rust_plat
 
     return common_items, _format_branches(branches)
 
-def render_select_build_script_env(platform_items, use_legacy_rules_rust_platforms):
+def _render_merged_select(platform_items, operator, default, use_legacy_rules_rust_platforms):
+    """Renders a select() of Starlark expressions, without changing the order of their items."""
     if not platform_items:
         return ""
 
     by_label = {}
     for triple, items in platform_items.items():
-        by_label.setdefault(platform_label(triple, use_legacy_rules_rust_platforms), []).append(items)
+        expressions = by_label.setdefault(platform_label(triple, use_legacy_rules_rust_platforms), [])
+        if items not in expressions:
+            expressions.append(items)
 
-    branches = [(label, " | ".join(items)) for label, items in by_label.items()]
-    branches.append(("//conditions:default", "{},"))
+    branches = [(label, operator.join(expressions)) for label, expressions in by_label.items()]
+    branches.append(("//conditions:default", default))
 
     return _format_branches(branches)
 
@@ -333,13 +336,18 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
     build_script_compile_data = [str(label) for label in getattr(attr, "build_script_compile_data", [])]
     build_script_data, conditional_build_script_data = render_select(attr.build_script_data, attr.build_script_data_select, use_legacy_rules_rust_platforms)
     build_script_tools, conditional_build_script_tools = render_select(attr.build_script_tools, attr.build_script_tools_select, use_legacy_rules_rust_platforms)
-    rustc_flags, conditional_rustc_flags = render_select(attr.rustc_flags, attr.rustc_flags_select, use_legacy_rules_rust_platforms)
+    conditional_rustc_flags = _render_merged_select(
+        {triple: repr(flags) for triple, flags in attr.rustc_flags_select.items()},
+        " + ",
+        "[]",
+        use_legacy_rules_rust_platforms,
+    )
     deps, conditional_deps = render_select(attr.deps + bazel_metadata.get("deps", []), attr.deps_select, use_legacy_rules_rust_platforms)
     link_deps, conditional_link_deps = render_select(getattr(attr, "link_deps", []), getattr(attr, "link_deps_select", {}), use_legacy_rules_rust_platforms)
     target_compatible_with, conditional_target_compatible_with = render_select(getattr(attr, "target_compatible_with", []), getattr(attr, "target_compatible_with_select", {}), use_legacy_rules_rust_platforms)
     build_script_env_files = getattr(attr, "build_script_env_files", []) + ["cargo_toml_env_vars.env"]
 
-    conditional_build_script_env = render_select_build_script_env(attr.build_script_env_select, use_legacy_rules_rust_platforms)
+    conditional_build_script_env = _render_merged_select(attr.build_script_env_select, " | ", "{}", use_legacy_rules_rust_platforms)
 
     list_indent = ",\n%s        " % indent
     extra_deps = " + " + extra_deps if extra_deps else ""
@@ -384,7 +392,7 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
         crate_root = values["crate_root"],
         edition = values["edition"],
         rustc_env_attr = rustc_env_attr,
-        rustc_flags = repr(rustc_flags),
+        rustc_flags = repr(attr.rustc_flags),
         conditional_rustc_flags = " + " + conditional_rustc_flags if conditional_rustc_flags else "",
         tags = repr(attr.crate_tags),
         disable_pipelining_attr = disable_pipelining_attr,
