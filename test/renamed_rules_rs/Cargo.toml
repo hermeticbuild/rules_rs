@@ -1,0 +1,7 @@
+[package]
+name = "lib"
+version = "0.1.0"
+edition = "2024"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+number-format = { package = "itoa", version = "1" }
