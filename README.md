@@ -225,7 +225,11 @@ rust_binary(
 The example assumes `[package].name = "my-app"` in `Cargo.toml`. Each
 workspace member can load `aliases()`, `all_crate_deps()`, and `crate_data()`
 from `@crates//<cargo-package-name>:data.bzl`, including a member at the
-workspace root. The `PACKAGES` dictionary in `@crates//:packages.bzl` maps
+workspace root. Like `all_crate_deps()`, `aliases()` accepts `normal`,
+`normal_dev` and `build`, and returns the aliases of every kind without them.
+Each alias is a Bazel dependency, so a library whose dev dependencies depend on
+it needs `aliases(normal = True)`. With these arguments, the result can contain a
+`select()`. The `PACKAGES` dictionary in `@crates//:packages.bzl` maps
 Bazel package paths to Cargo package names.
 
 By default, `crate.from_cargo` also generates `@crates//:data.bzl` and the

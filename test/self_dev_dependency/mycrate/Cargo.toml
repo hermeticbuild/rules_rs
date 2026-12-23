@@ -8,3 +8,4 @@ test-utils = []
 
 [dev-dependencies]
 mycrate = { path = ".", features = ["test-utils"] }
+mycrate-testing = { path = "../testing" }
