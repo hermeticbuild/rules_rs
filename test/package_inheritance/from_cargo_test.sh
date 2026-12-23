@@ -83,10 +83,14 @@ license_test(
 )
 BUILD
 
+run_bazel() {
+    local command=$1
+    shift
+    bazel --batch --ignore_all_rc_files --output_base="$PWD/../output" "$command" \
+        --override_module="rules_rs=$rules_rs" --experimental_isolated_extension_usages "$@"
+}
 bazel_test() {
-    bazel --batch --ignore_all_rc_files --output_base="$PWD/../output" test \
-        --override_module="rules_rs=$rules_rs" --experimental_isolated_extension_usages \
-        --test_output=errors "$@"
+    run_bazel test --test_output=errors "$@"
 }
 bazel_test //:inheritance_test //:inherited_license_metadata_test
 
@@ -98,3 +102,7 @@ if ! grep -E 'missing input file.*__rules_rs_cargo_license[.]txt' missing-licens
     cat missing-license.log >&2
     exit 1
 fi
+
+# The metadata in MODULE.bazel.lock is relative to the previous manifest.
+sed -i.bak '/"missing-license"/s,alpha/Cargo.toml,alpha/missing-license/Cargo.toml,' MODULE.bazel
+run_bazel build --nobuild @crates//missing-license

@@ -11,6 +11,14 @@ def parse_git_url(url):
         fail("No commit SHA (#...) fragment found in URL: " + url)
     return parts[0].partition("?")[0].removeprefix("git+"), parts[1]
 
+def git_fact_key(source, package):
+    """Returns the key for the cached metadata of a Git crate, which depends on where it was read."""
+    annotation = package["annotation"]
+    key = source + "_" + package["name"]
+    if annotation.workspace_cargo_toml != "Cargo.toml" or annotation.strip_prefix:
+        key += "_" + json.encode([annotation.workspace_cargo_toml, annotation.strip_prefix])
+    return key
+
 def _git_manifest_path(paths_by_url, url):
     """Assign a short scratch path to each distinct manifest URL in this evaluation."""
     return paths_by_url.setdefault(url, "git-metadata/%d/Cargo.toml" % len(paths_by_url))
