@@ -42,21 +42,20 @@ def _resolve_features(state, states, dirty, platforms, debug):
                 dep_name = dep_name[:-1]
             unmatched = mask
             for dep in state.deps_by_name.get(dep_name, []):
-                matches = unmatched & dep["platforms"]
+                # Entries with one name can have different kinds, and only some may be optional.
+                matches = mask & dep["platforms"]
                 feature_cfg = matches and dep.get("feature_cfg")
                 if feature_cfg:
                     matches = _cfg_platforms(feature_cfg, matches, features, platforms)
                 if not matches:
                     continue
-                unmatched ^= matches
+                unmatched &= ~matches
                 optional = dep.get("optional")
                 if optional and weak:
                     matches &= features.get(dep_name, 0) | features.get("dep:" + dep_name, 0)
                 _enable(states[dep["package_index"]], feature, matches, dirty)
                 if optional and not weak:
                     _enable(state, dep_name, matches, dirty)
-                if not unmatched:
-                    break
             if debug and unmatched:
                 print("Skipping enabling subfeature", implication, "for", state.package["name"], "@", state.package["version"], "on", [t for t, bit in platforms.bits.items() if unmatched & bit])
 

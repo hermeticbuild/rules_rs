@@ -536,6 +536,38 @@ def _optional_dependency_features_impl(ctx):
 
 optional_dependency_features_test = unittest.make(_optional_dependency_features_impl)
 
+def _dependency_kinds_share_a_name_impl(ctx):
+    env = unittest.begin(ctx)
+    triple = "x86_64-unknown-linux-gnu"
+    packages = [{"name": "codec", "version": "1"}, {"name": "consumer", "version": "1"}]
+    resolved = resolve_package_facts(packages, {
+        "codec-1": {},
+        "consumer-1": {
+            "dependencies": [
+                {"name": "codec", "kind": "build"},
+                {"name": "codec", "optional": True},
+            ],
+            "features": {"on": ["codec/simd"]},
+        },
+    })
+    resolved.feature_resolutions_by_fq_crate["consumer-1"].feature_seeds.append((["on"], 1))
+    resolve_cargo_workspace_members(
+        None,
+        cargo_metadata = {"packages": []},
+        packages = packages,
+        workspace_members = [],
+        package_resolution = resolved,
+        annotations = {},
+        platforms = cargo_platforms([triple]),
+        materialize_workspace_members = False,
+    )
+    consumer = packages[1]["feature_resolutions"]
+    asserts.equals(env, ["//codec-1"], consumer.deps[triple])
+    asserts.equals(env, ["//codec-1"], consumer.build_deps[triple])
+    return unittest.end(env)
+
+dependency_kinds_share_a_name_test = unittest.make(_dependency_kinds_share_a_name_impl)
+
 def cargo_workspace_graph_tests():
     return unittest.suite(
         "cargo_workspace_graph_tests",
@@ -553,4 +585,5 @@ def cargo_workspace_graph_tests():
         select_dependency_version_uses_req_for_duplicate_versions_test,
         split_lockfile_packages_finds_local_package_paths_test,
         optional_dependency_features_test,
+        dependency_kinds_share_a_name_test,
     )
