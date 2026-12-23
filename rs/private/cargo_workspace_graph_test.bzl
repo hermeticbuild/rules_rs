@@ -272,14 +272,14 @@ def _resolve_package_facts_attaches_feature_resolutions_impl(ctx):
 
 resolve_package_facts_attaches_feature_resolutions_test = unittest.make(_resolve_package_facts_attaches_feature_resolutions_impl)
 
-def _resolve_handles_dependency_chains_deeper_than_previous_round_limit_impl(ctx):
+def _resolve_handles_deep_dependency_chains_impl(ctx):
     env = unittest.begin(ctx)
 
     triple = "x86_64-unknown-linux-gnu"
     triples = [triple]
     packages = []
     resolutions = []
-    for index in range(60):
+    for index in range(300):
         name = "chain-%s" % index
         possible_deps = []
         if index:
@@ -309,7 +309,7 @@ def _resolve_handles_dependency_chains_deeper_than_previous_round_limit_impl(ctx
     asserts.equals(env, ["//chain-0"], sorted(resolutions[1].deps[triple]))
     return unittest.end(env)
 
-resolve_handles_dependency_chains_deeper_than_previous_round_limit_test = unittest.make(_resolve_handles_dependency_chains_deeper_than_previous_round_limit_impl)
+resolve_handles_deep_dependency_chains_test = unittest.make(_resolve_handles_deep_dependency_chains_impl)
 
 def _platform_bits_impl(ctx):
     env = unittest.begin(ctx)
@@ -545,7 +545,7 @@ def cargo_workspace_graph_tests():
         negated_feature_cfg_order_test,
         cargo_toml_dependencies_handles_workspace_inheritance_test,
         cargo_toml_dependencies_normalizes_dependency_specs_test,
-        resolve_handles_dependency_chains_deeper_than_previous_round_limit_test,
+        resolve_handles_deep_dependency_chains_test,
         resolve_cargo_workspace_members_ignores_weak_features_for_unresolved_optional_deps_test,
         workspace_members_use_different_versions_for_same_name_test,
         resolve_package_facts_attaches_feature_resolutions_test,
