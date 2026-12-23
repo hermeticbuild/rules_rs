@@ -17,6 +17,9 @@ def _cfg_platforms(ast, mask, features, platforms):
     return mask
 
 def _enable(state, name, mask, dirty):
+    if name == "default" and name not in state.resolution.possible_features:
+        # Dependencies request the default feature even if the crate has none.
+        return
     previous = state.features.get(name, 0)
     added = mask & ~previous
     if not added:

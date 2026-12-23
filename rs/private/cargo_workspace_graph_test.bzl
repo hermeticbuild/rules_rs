@@ -595,6 +595,36 @@ def _dependency_feature_names_impl(ctx):
 
 dependency_feature_names_test = unittest.make(_dependency_feature_names_impl)
 
+def _absent_default_feature_impl(ctx):
+    env = unittest.begin(ctx)
+    triple = "x86_64-unknown-linux-gnu"
+    for info, expected in [
+        ({}, []),
+        ({"features": {"default": ["fast"], "fast": []}}, ["default", "fast"]),
+        # An optional dependency can define the default feature implicitly.
+        ({"dependencies": [{"name": "default", "package": "leaf", "optional": True}]}, ["default", "dep:default"]),
+    ]:
+        packages = [{"name": "codec", "version": "1"}, {"name": "consumer", "version": "1"}, {"name": "leaf", "version": "1"}]
+        resolved = resolve_package_facts(packages, {
+            "codec-1": info,
+            "consumer-1": {"dependencies": [{"name": "codec"}]},
+            "leaf-1": {},
+        })
+        resolve_cargo_workspace_members(
+            None,
+            cargo_metadata = {"packages": []},
+            packages = packages,
+            workspace_members = [],
+            package_resolution = resolved,
+            annotations = {},
+            platforms = cargo_platforms([triple]),
+            materialize_workspace_members = False,
+        )
+        asserts.equals(env, expected, packages[0]["feature_resolutions"].features_enabled[triple])
+    return unittest.end(env)
+
+absent_default_feature_test = unittest.make(_absent_default_feature_impl)
+
 def cargo_workspace_graph_tests():
     return unittest.suite(
         "cargo_workspace_graph_tests",
@@ -614,4 +644,5 @@ def cargo_workspace_graph_tests():
         optional_dependency_features_test,
         dependency_kinds_share_a_name_test,
         dependency_feature_names_test,
+        absent_default_feature_test,
     )
