@@ -86,6 +86,9 @@ def cargo_metadata_dep_to_dep_dict(dep):
     if req:
         converted["req"] = req
 
+    if "locked_versions" in dep:
+        converted["locked_versions"] = dep["locked_versions"]
+
     kind = dep.get("kind")
     if kind and kind != "normal":
         converted["kind"] = kind
@@ -230,7 +233,7 @@ def locked_dependency_versions(package, versions_by_name = {}):
     return locked
 
 def select_dependency_version(dep, versions_by_name):
-    versions = versions_by_name.get(_dep_package_name(dep), [])
+    versions = dep["locked_versions"] if "locked_versions" in dep else versions_by_name.get(_dep_package_name(dep), [])
     if len(versions) == 1:
         return versions[0]
     req = dep.get("req")
@@ -427,6 +430,16 @@ def resolve_cargo_workspace_members(
     workspace_member_keys = _workspace_member_keys(cargo_metadata)
     workspace_members_by_key = {(package["name"], package["version"]): package for package in workspace_members}
     resolver_packages = packages[:]
+    sources = {
+        (package["name"], package["version"]): package["source"].partition("#")[0]
+        for package in packages
+        if not package.get("source", "path+").startswith("path+")
+    }
+    local_versions = {
+        paths.normalize(paths.dirname(normalize_path(package["manifest_path"]))): package["version"]
+        for package in packages + cargo_metadata["packages"]
+        if package.get("manifest_path")
+    }
     for package in cargo_metadata["packages"]:
         name = package["name"]
         version = package["version"]
@@ -435,15 +448,28 @@ def resolve_cargo_workspace_members(
         if version not in versions:
             resolver_versions_by_name[name] = versions + [version]
 
+        lockfile_pkg = workspace_members_by_key.get((name, version), {})
+        locked = locked_dependency_versions(lockfile_pkg)
+        dependencies = package.get("dependencies", [])
+        for dep in dependencies:
+            # The version requirement can also match a package that another dependency has from its own source.
+            dep_name = dep["name"]
+            other_sources = [d.get("source") for d in dependencies if d["name"] == dep_name and d.get("source") != dep.get("source")]
+            versions = [v for v in locked.get(dep_name, []) if sources.get((dep_name, v)) not in other_sources]
+            local_version = dep.get("path") and local_versions.get(normalize_path(dep["path"]))
+            if local_version in versions:
+                versions = [local_version]
+            if versions:
+                dep["locked_versions"] = versions
+
         possible_features = package.get("features", {})
         possible_deps = prepare_possible_deps(
-            package.get("dependencies", []),
+            dependencies,
             converter = cargo_metadata_dep_to_dep_dict,
             skip_internal_rustc_placeholder_crates = skip_internal_rustc_placeholder_crates,
         )
 
         package_index = len(resolver_packages)
-        lockfile_pkg = workspace_members_by_key.get((name, version), {})
         resolver_package = {
             "name": name,
             "version": version,
