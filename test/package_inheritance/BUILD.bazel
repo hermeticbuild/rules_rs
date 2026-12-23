@@ -12,7 +12,7 @@ sh_test(
     name = "from_cargo_test",
     size = "medium",
     srcs = ["from_cargo_test.sh"],
-    args = ["$(rootpath :host_cargo)"],
+    args = ["$(rlocationpath :host_cargo)"],
     data = [
         "build.rs",
         "inheritance_test.rs",
@@ -26,4 +26,5 @@ sh_test(
         "USE_BAZEL_VERSION",
     ],
     local = True,
+    deps = ["@bazel_tools//tools/bash/runfiles"],
 )

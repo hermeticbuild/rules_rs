@@ -77,13 +77,14 @@ rust_test(
     timeout = "long",
     srcs = ["expect_miri_failure.rs"],
     args = [
-        "$(rootpath :miri_detects_use_after_free)",
+        "$(rlocationpath :miri_detects_use_after_free)",
         "Undefined Behavior",
     ],
     data = [":miri_detects_use_after_free"],
     edition = "2024",
     target_compatible_with = NOT_WINDOWS,
     use_libtest_harness = False,
+    deps = ["@rules_rust//rust/runfiles"],
 )
 
 # Reads a generated file beside its source, which only a runfiles tree lays out
