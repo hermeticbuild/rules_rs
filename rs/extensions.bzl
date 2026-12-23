@@ -528,7 +528,7 @@ crate.annotation(
             continue
         aliases.append((
             _fq_crate(package["name"], package["version"]),
-            "@@//" + bazel_package,
+            "@@%s//%s" % (cfg.cargo_toml.repo_name, bazel_package),
             ["//visibility:public"],
         ))
 
