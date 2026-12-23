@@ -42,6 +42,10 @@ sh_test(
     name = "custom_registry_test",
     size = "medium",
     srcs = ["custom_registry_test.py"],
+    env_inherit = [
+        "PATH",
+        "USE_BAZEL_VERSION",
+    ],
     local = True,
 )
 
