@@ -1,3 +1,6 @@
 [workspace]
 members = ["consumer", "dep-crate", "named-lib"]
 resolver = "2"
+
+[patch.crates-io]
+dep-crate = { path = "dep-crate" }

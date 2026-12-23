@@ -12,5 +12,6 @@ mod tests {
     fn dependency_is_linked() {
         assert_eq!(super::consume(), "dep");
         assert_eq!(super::consume_library_name(), "custom_name");
+        assert_eq!(custom_name::dep_value(), "dep");
     }
 }

@@ -541,7 +541,9 @@ crate.annotation(
         [package["name"] for package in cargo_metadata["packages"]],
         legacy_root_targets,
     ):
-        aliases.append((rename, "//" + fq, package_by_fq[fq]["visibility"]))
+        # `[patch]` can replace a registry crate with a workspace member, which has no name-only alias.
+        if fq in package_by_fq:
+            aliases.append((rename, "//" + fq, package_by_fq[fq]["visibility"]))
 
     files = {}
     hub_contents = []
