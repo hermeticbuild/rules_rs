@@ -1,5 +1,6 @@
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load(":cargo_workspace_graph.bzl", "cargo_platforms", "cargo_toml_dependencies", "cargo_toml_fact", "locked_dependency_versions", "new_feature_resolutions", "resolve_cargo_workspace_members", "resolve_package_facts", "select_dependency_version", "split_lockfile_packages")
+load(":all_crate_deps.bzl", "crate_aliases")
+load(":cargo_workspace_graph.bzl", "cargo_platforms", "cargo_toml_dependencies", "cargo_toml_fact", "locked_dependency_versions", "new_feature_resolutions", "resolve_cargo_workspace_members", "resolve_package_facts", "select_dependency_version", "split_lockfile_packages", "workspace_dep_data")
 load(":resolver.bzl", "resolve")
 
 def _select_dependency_version_uses_package_name_impl(ctx):
@@ -536,6 +537,239 @@ def _optional_dependency_features_impl(ctx):
 
 optional_dependency_features_test = unittest.make(_optional_dependency_features_impl)
 
+def _dependency_names_impl(ctx):
+    env = unittest.begin(ctx)
+    linux = "x86_64-unknown-linux-gnu"
+    windows = "x86_64-pc-windows-msvc"
+    build = {"kind": "build"}
+    dev = {"kind": "dev"}
+    unix = {"target": "cfg(unix)"}
+    win = {"target": "cfg(windows)"}
+
+    # The libraries of the members wire-codec, catalog and cafe-lib are called wire, __ and café.
+    # xml-rs is outside the workspace, so its library's name is unknown.
+    def dep(name, *args, rename = None, optional = False):
+        result = {"name": name, "kind": None, "path": "/ws/" + name, "bazel_target": name, "optional": optional}
+        if rename:
+            result["rename"] = rename
+        for arg in args:
+            result = result | arg
+        return result
+
+    registry = {"path": None}
+
+    # Where the enabled dependencies disagree, aliases() keeps the last declaration under its package name.
+    fallback = "the last declaration"
+
+    # Listed are the names for aliases(), and for its arguments normal, build and normal_dev. A pair
+    # has the names on Linux and on Windows. None means that the crate keeps its own name.
+    for name, dependencies, enabled, expected in [
+        ("disabled build dependency", [
+            dep("wire-codec", rename = "wire_codec", optional = True),
+            dep("wire-codec", build, optional = True),
+        ], ["dep:wire_codec"], ("wire_codec", "wire_codec", None, None)),
+        ("disabled normal dependency", [
+            dep("wire-codec", build, optional = True),
+            dep("wire-codec", rename = "wire_codec", optional = True),
+        ], ["dep:wire-codec"], ("wire", None, "wire", None)),
+        ("disabled dependency", [
+            dep("wire-codec", optional = True),
+        ], [], (fallback, None, None, None)),
+        ("library name for tests", [
+            dep("wire-codec", rename = "wire_codec", optional = True),
+            dep("wire-codec", dev),
+        ], ["dep:wire_codec"], (fallback, "wire_codec", None, "wire")),
+        ("known and unknown names", [
+            dep("xml-rs", rename = "xml"),
+            dep("xml-rs", build),
+        ], [], (fallback, "xml", None, None)),
+        ("unknown and known names", [
+            dep("xml-rs", build),
+            dep("xml-rs", rename = "xml"),
+        ], [], (fallback, "xml", None, None)),
+        ("known and unknown names on different platforms", [
+            dep("xml-rs", unix, rename = "xml"),
+            dep("xml-rs", win),
+        ], [], (fallback, ("xml", None), None, None)),
+        ("different names on different platforms", [
+            dep("xml-rs", registry, rename = "layout", optional = True),
+            dep("xml-rs", registry, rename = "terminal", optional = True),
+            dep("xml-rs", registry, dev, rename = "layout"),
+        ], {linux: ["dep:layout"], windows: ["dep:terminal"]}, (fallback, ("layout", "terminal"), None, "layout")),
+        ("rename for tests", [
+            dep("xml-rs", dev, rename = "reference"),
+            dep("xml-rs", unix, optional = True),
+        ], ["dep:xml-rs"], (fallback, None, None, "reference")),
+        ("rename for tests of a disabled dependency", [
+            dep("xml-rs", dev, rename = "reference"),
+            dep("xml-rs", unix, optional = True),
+        ], [], ("reference", None, None, "reference")),
+        ("rename of a registry crate for tests", [
+            dep("xml-rs", registry, dev, rename = "reference"),
+            dep("xml-rs", registry, unix),
+        ], [], (fallback, None, None, "reference")),
+        ("disabled dependency after a disagreement", [
+            dep("wire-codec", rename = "codec"),
+            dep("wire-codec", dev, rename = "reference"),
+            dep("wire-codec", win, rename = "codec", optional = True),
+        ], [], (fallback, "codec", None, "reference")),
+        ("library name of underscores", [dep("catalog")], [], ("__", "__", None, None)),
+        # Neither rules_rust nor rustc accepts the name café for a dependency.
+        ("library name that is not ASCII", [dep("cafe-lib")], [], ("cafe_lib", "cafe_lib", None, None)),
+    ]:
+        dep_data = workspace_dep_data(
+            cargo_metadata = {"packages": [
+                {
+                    "name": package,
+                    "version": "1.0.0",
+                    "manifest_path": "/ws/%s/Cargo.toml" % package,
+                    "dependencies": package_dependencies,
+                    "targets": [{"kind": ["lib"], "name": library}],
+                }
+                for package, library, package_dependencies in [
+                    ("app", "app", dependencies),
+                    ("cafe-lib", "café", []),
+                    ("catalog", "__", []),
+                    ("wire-codec", "wire", []),
+                ]
+            ]},
+            feature_resolutions_by_fq_crate = {
+                "app-1.0.0": struct(features_enabled = enabled if type(enabled) == "dict" else {linux: enabled, windows: enabled}),
+            },
+            platforms = cargo_platforms([linux, windows]),
+            repo_root = "/ws",
+            workspace_package = "",
+            use_legacy_rules_rust_platforms = False,
+        )
+        asserts.equals(env, "cafe_lib", dep_data["cafe-lib"]["crate_name"])
+
+        label = dependencies[0]["bazel_target"]
+        expected = list(expected)
+        if expected[0] == fallback:
+            expected[0] = [
+                (dependency.get("rename") or dependency["name"]).replace("-", "_")
+                for dependency in dependencies
+                if dependency.get("rename") or dependency["path"]
+            ][-1]
+        got = [crate_aliases(dep_data["app"], []).get(label)]
+        for kind in ["deps", "build_deps", "dev_deps"]:
+            shared, by_platform = dep_data["app"]["aliases_by_kind"][kind]
+            on_linux, on_windows = [
+                dict(shared + by_platform.get("@rules_rs//rs/platforms/config:" + triple, [])).get(label)
+                for triple in [linux, windows]
+            ]
+            got.append(on_linux if on_linux == on_windows else (on_linux, on_windows))
+        asserts.equals(env, expected, got, name)
+    return unittest.end(env)
+
+dependency_names_test = unittest.make(_dependency_names_impl)
+
+def _undeclared_default_feature_impl(ctx):
+    env = unittest.begin(ctx)
+    triple = "x86_64-unknown-linux-gnu"
+    log = {"name": "default", "package": "log", "default_features": False}
+
+    # The metadata of a crate can lack a `default` feature that Cargo enables, so the crate still gets it.
+    for name, codec, requested, expected, deps, log_features in [
+        # The index can be that of another registry, where the same version has no `default`.
+        ("other registry", {"features": {"spi": []}}, ["spi"], ["default", "spi"], [], []),
+        # cargo_toml_fact() ignores this spelling of `build-dependencies`, which Cargo accepts in edition 2018.
+        ("build_dependencies", cargo_toml_fact({
+            "package": {"name": "codec"},
+            "target": {"cfg(windows)": {"build_dependencies": {"default": {"package": "log", "version": "1", "optional": True}}}},
+        }), [], ["default"], [], []),
+        ("placeholder crate", {"dependencies": [
+            {"name": "default", "package": "rustc-std-workspace-core", "optional": True},
+        ]}, [], ["default"], [], []),
+        ("repeated dependency", {
+            "dependencies": [log | {"optional": True}, log | {"target": "cfg(unix)"}],
+            "features": {"backend": ["dep:default"], "structured": ["default?/kv"]},
+        }, ["structured"], ["default", "structured"], ["//log-1"], ["kv"]),
+        # Cargo.lock omits an optional dependency that nothing enables, even if a feature has its name.
+        ("not in Cargo.lock", {"dependencies": [{"name": "tokio", "optional": True}]}, ["tokio"], ["default", "tokio"], [], []),
+    ]:
+        packages = [{"name": "codec", "version": "1"}, {"name": "consumer", "version": "1"}, {"name": "log", "version": "1"}]
+        resolved = resolve_package_facts(packages, {
+            "codec-1": codec,
+            "consumer-1": {"dependencies": [{"name": "codec", "features": requested}]},
+            "log-1": {},
+        })
+        resolve_cargo_workspace_members(
+            None,
+            cargo_metadata = {"packages": []},
+            packages = packages,
+            workspace_members = [],
+            package_resolution = resolved,
+            annotations = {},
+            platforms = cargo_platforms([triple]),
+            materialize_workspace_members = False,
+        )
+        codec, _, log_resolution = [package["feature_resolutions"] for package in packages]
+        asserts.equals(env, expected, codec.features_enabled[triple], name)
+        asserts.equals(env, deps, codec.deps[triple], name)
+        asserts.equals(env, log_features, log_resolution.features_enabled[triple], name)
+    return unittest.end(env)
+
+undeclared_default_feature_test = unittest.make(_undeclared_default_feature_impl)
+
+def _repeated_dependency_features_impl(ctx):
+    env = unittest.begin(ctx)
+    linux = "x86_64-unknown-linux-gnu"
+    windows = "x86_64-pc-windows-msvc"
+    codec = {"name": "codec", "default_features": False}
+    other = codec | {"package": "other"}
+    build = {"kind": "build"}
+    optional = {"optional": True}
+    unix = {"target": "cfg(unix)"}
+
+    # Each crate declares dependencies called `codec`, and `default` is enabled. Listed are the features
+    # of `codec`, `other` and the crate itself on Linux, and whether it uses `codec` and `other`.
+    for name, dependencies, features, expected in [
+        # Only the first one that matches the platform gets the feature, and the others are not enabled.
+        ("build dependency for one platform", [codec, codec | build | optional | unix], {"default": ["codec/std"]}, (["std"], [], ["default"], ["codec"])),
+        ("no_std library", [codec, codec | build | optional | {"features": ["std"]}], {"default": ["codec/alloc"]}, (["alloc"], [], ["default"], ["codec"])),
+        ("unused library", [other, codec | unix], {"default": ["codec/trace"]}, ([], ["trace"], ["default"], ["codec", "other"])),
+        ("host library", [other, codec | build], {"default": ["codec/trace"]}, ([], ["trace"], ["default"], ["codec", "other"])),
+        ("unused optional library", [other, codec | optional | unix | {"features": ["trace"]}], {"default": ["codec/std"]}, ([], ["std"], ["default"], ["other"])),
+        ("optional host library", [other, codec | build | optional | {"features": ["trace"]}], {"default": ["codec/std"]}, ([], ["std"], ["default"], ["other"])),
+        # `codec/std` in a feature called `codec` also enables the optional dependency.
+        ("optional second", [codec, codec | optional | unix | {"features": ["kv"]}], {"default": ["codec"], "codec": ["codec/std"], "hide": ["dep:codec"]}, (["kv", "std"], [], ["codec", "default"], ["codec"])),
+        ("optional first", [codec | optional | unix | {"features": ["kv"]}, codec], {"default": ["codec"], "codec": ["codec/std"], "hide": ["dep:codec"]}, (["kv", "std"], [], ["codec", "default"], ["codec"])),
+        ("weak, optional second", [codec, codec | optional | unix], {"default": ["codec"], "codec": ["codec?/std"], "hide": ["dep:codec"]}, (["std"], [], ["codec", "default"], ["codec"])),
+        ("weak, optional first", [codec | optional | unix, codec], {"default": ["codec"], "codec": ["codec?/std"], "hide": ["dep:codec"]}, (["std"], [], ["codec", "default"], ["codec"])),
+        # The order within a feature does not matter.
+        ("weak before dep:", [other | optional, codec | build], {"default": ["codec?/trace", "dep:codec"]}, ([], ["trace"], ["default"], ["codec", "other"])),
+        ("weak after dep:", [other | optional, codec | build], {"default": ["dep:codec", "codec?/trace"]}, ([], ["trace"], ["default"], ["codec", "other"])),
+        # The resolver does not see the dev dependency that needs these features. They are only there
+        # because it takes the feature `codec` for the optional dependency, which Cargo does not enable.
+        ("required for tests", [codec | optional | {"default_features": True}, codec | {"kind": "dev"}], {"default": ["codec"], "codec": ["codec?/kv"], "hide": ["dep:codec"]}, (["default", "kv"], [], ["codec", "default"], ["codec"])),
+    ]:
+        packages = [{"name": "codec", "version": "1"}, {"name": "other", "version": "1"}, {"name": "consumer", "version": "1"}]
+        resolved = resolve_package_facts(packages, {
+            "codec-1": {"features": {"default": []}},
+            "other-1": {},
+            "consumer-1": {"dependencies": dependencies, "features": features},
+        })
+        resolve_cargo_workspace_members(
+            None,
+            cargo_metadata = {"packages": []},
+            packages = packages,
+            workspace_members = [],
+            package_resolution = resolved,
+            annotations = {"consumer": {"*": struct(crate_features = ["default"], crate_features_select = {})}},
+            platforms = cargo_platforms([linux, windows]),
+            materialize_workspace_members = False,
+        )
+        resolutions = [package["feature_resolutions"] for package in packages]
+        consumer = resolutions[2]
+        asserts.equals(env, expected, tuple([
+            [feature for feature in resolution.features_enabled[linux] if not feature.startswith("dep:")]
+            for resolution in resolutions
+        ] + [sorted([dep.removeprefix("//").removesuffix("-1") for dep in depset(consumer.deps[linux] + consumer.build_deps[linux]).to_list()])]), name)
+    return unittest.end(env)
+
+repeated_dependency_features_test = unittest.make(_repeated_dependency_features_impl)
+
 def cargo_workspace_graph_tests():
     return unittest.suite(
         "cargo_workspace_graph_tests",
@@ -553,4 +787,7 @@ def cargo_workspace_graph_tests():
         select_dependency_version_uses_req_for_duplicate_versions_test,
         split_lockfile_packages_finds_local_package_paths_test,
         optional_dependency_features_test,
+        dependency_names_test,
+        undeclared_default_feature_test,
+        repeated_dependency_features_test,
     )
