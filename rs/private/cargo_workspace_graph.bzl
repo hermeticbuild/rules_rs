@@ -605,6 +605,10 @@ def workspace_dep_data(
     dep_data = {}
     for package in cargo_metadata["packages"]:
         aliases = {}
+        aliases_by_kind = {
+            kind: {triple: {} for triple in platform_triples}
+            for kind in ["deps", "build_deps", "dev_deps"]
+        }
         enabled_names = {}
         crate_features = {triple: set() for triple in platform_triples}
         deps = {triple: set() for triple in platform_triples}
@@ -658,10 +662,13 @@ def workspace_dep_data(
             kind = dep["kind"]
             if kind == "dev":
                 target_deps = dev_deps
+                kind_aliases = aliases_by_kind["dev_deps"]
             elif kind == "build":
                 target_deps = build_deps
+                kind_aliases = aliases_by_kind["build_deps"]
             else:
                 target_deps = deps
+                kind_aliases = aliases_by_kind["deps"]
 
             optional = dep.get("optional")
             for triple in match:
@@ -672,9 +679,11 @@ def workspace_dep_data(
 
                 target_deps[triple].add(bazel_target)
                 enabled_names.setdefault(bazel_target, set()).add(name)
+                if name:
+                    kind_aliases[triple][bazel_target] = name
 
-        # There is one name for all kinds and platforms. If the enabled dependencies use different
-        # ones, keep the last declaration and its package name.
+        # aliases() without arguments has one name for all kinds and platforms. If the enabled
+        # dependencies use different ones, keep the last declaration and its package name.
         for bazel_target, names in enabled_names.items():
             if len(names) == 1:
                 name = list(names)[0]
@@ -696,6 +705,13 @@ def workspace_dep_data(
 
         package_dep_data = {
             "aliases": aliases,
+            "aliases_by_kind": {
+                kind: shared_and_per_platform(
+                    {triple: names.items() for triple, names in by_triple.items()},
+                    use_legacy_rules_rust_platforms,
+                )
+                for kind, by_triple in aliases_by_kind.items()
+            },
             "binaries": binaries,
             "build_deps": build_deps,
             "build_deps_by_platform": build_deps_by_platform,

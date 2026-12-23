@@ -36,6 +36,25 @@ def merge_structured_dep_specs(specs, platforms, filter_prefix):
     deps, per_platform = compute_select(merged_deps, merged_by_platform)
     return sorted(deps), per_platform
 
+def crate_aliases(dep_data, platforms, normal = False, normal_dev = False, build = False):
+    """Returns the aliases of the dependencies of the given kinds, or of every kind by default.
+
+    With kinds, the result contains a select() if the aliases depend on the platform.
+    """
+    if not (normal or normal_dev or build):
+        return dep_data["aliases"]
+
+    specs = [
+        dep_data["aliases_by_kind"][kind]
+        for kind, selected in [("deps", normal), ("dev_deps", normal_dev), ("build_deps", build)]
+        if selected
+    ]
+    names, per_platform = merge_structured_dep_specs(specs, platforms, None)
+    if not per_platform:
+        return dict(names)
+    branches = {platform: dict(names) for platform, names in per_platform.items()}
+    return dict(names) | select(branches | {"//conditions:default": {}})
+
 def all_crate_deps(
         dep_data,
         platforms,
