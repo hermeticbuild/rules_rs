@@ -1,3 +1,4 @@
 ignore_directories([
     "bazel-**/*",
+    "renamed_rules_rs",
 ])

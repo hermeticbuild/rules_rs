@@ -36,6 +36,14 @@ def merge_structured_dep_specs(specs, platforms, filter_prefix):
     deps, per_platform = compute_select(merged_deps, merged_by_platform)
     return sorted(deps), per_platform
 
+def _select(branches, default):
+    # A string would be resolved in the calling package, where rules_rs can have another name. The
+    # legacy rules_rust platforms stay strings, since the caller can use another copy of rules_rust.
+    return select({
+        Label(platform) if platform.startswith("@rules_rs//") else platform: branches[platform]
+        for platform in sorted(branches)
+    } | {"//conditions:default": default})
+
 def crate_aliases(dep_data, platforms, normal = False, normal_dev = False, build = False):
     """Returns the aliases of the dependencies of the given kinds, or of every kind by default.
 
@@ -52,8 +60,7 @@ def crate_aliases(dep_data, platforms, normal = False, normal_dev = False, build
     names, per_platform = merge_structured_dep_specs(specs, platforms, None)
     if not per_platform:
         return dict(names)
-    branches = {platform: dict(names) for platform, names in per_platform.items()}
-    return dict(names) | select(branches | {"//conditions:default": {}})
+    return dict(names) | _select({platform: dict(names) for platform, names in per_platform.items()}, {})
 
 def all_crate_deps(
         dep_data,
@@ -81,6 +88,4 @@ def all_crate_deps(
     if not per_platform:
         return deps
 
-    branches = {platform: deps for platform, deps in sorted(per_platform.items())}
-    branches["//conditions:default"] = []
-    return deps + select(branches)
+    return deps + _select(per_platform, [])

@@ -229,8 +229,9 @@ workspace root. Like `all_crate_deps()`, `aliases()` accepts `normal`,
 `normal_dev` and `build`, and returns the aliases of every kind without them.
 Each alias is a Bazel dependency, so a library whose dev dependencies depend on
 it needs `aliases(normal = True)`. With these arguments, the result can contain a
-`select()`. The `PACKAGES` dictionary in `@crates//:packages.bzl` maps
-Bazel package paths to Cargo package names.
+`select()`. For a build script, Bazel evaluates it for the platform that runs the
+script, like that of `all_crate_deps(build = True)`. The `PACKAGES` dictionary in
+`@crates//:packages.bzl` maps Bazel package paths to Cargo package names.
 
 By default, `crate.from_cargo` also generates `@crates//:data.bzl` and the
 helpers in `@crates//:defs.bzl`, and warns that both files will be removed

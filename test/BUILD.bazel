@@ -38,6 +38,11 @@ build_test(
     targets = ["@default_rust_toolchains//:library_notice"],
 )
 
+build_test(
+    name = "renamed_rules_rs_test",
+    targets = ["@renamed_rules_rs//:lib"],
+)
+
 sh_test(
     name = "custom_registry_test",
     size = "medium",

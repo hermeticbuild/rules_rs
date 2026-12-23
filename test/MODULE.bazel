@@ -74,6 +74,13 @@ local_path_override(
     path = "..",
 )
 
+# A module that uses rules_rs under another name.
+bazel_dep(name = "renamed_rules_rs", version = "0.0.0")
+local_path_override(
+    module_name = "renamed_rules_rs",
+    path = "renamed_rules_rs",
+)
+
 rules_rust = use_extension("@rules_rs//rs:rules_rust.bzl", "rules_rust")
 use_repo(rules_rust, "rules_rust")
 
