@@ -285,7 +285,8 @@ def select_matching_version(req, versions):
       - wildcard requirements: "*", "X.*", "X.Y.*", and x aliases
       - simple comparators: "<X.Y.Z", "<=X.Y.Z", ">X.Y.Z", ">=X.Y.Z", "=X.Y.Z"
       - comma-AND ranges: ">=0.15.0, <0.17.0"
-    Returns highest matching version string, or None.
+    Returns lowest matching version string, or None. Cargo also takes the first locked package that
+    matches, in the order of their versions.
     """
     comparators = _parse_requirement(req)
     if not comparators:
@@ -313,9 +314,8 @@ def select_matching_version(req, versions):
     if not matches:
         return None
 
-    # Pick the highest version tuple.
     best = matches[0]
     for cand in matches[1:]:
-        if _cmp(cand[0], best[0]) > 0:
+        if _cmp(cand[0], best[0]) < 0:
             best = cand
     return best[1]
