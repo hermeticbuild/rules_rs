@@ -1,7 +1,7 @@
 load("@bazel_skylib//lib:paths.bzl", "paths")
 load("//rs/private:cfg_parser.bzl", "cfg_matches_expr_for_cfg_attrs", "triple_to_cfg_attrs")
 load("//rs/private:resolver.bzl", "resolve")
-load("//rs/private:select_utils.bzl", "compute_select", "items_by_platform_label", _platform_label = "platform_label")
+load("//rs/private:select_utils.bzl", "compute_select", _platform_label = "platform_label")
 load("//rs/private:semver.bzl", "select_matching_version")
 
 platform_label = _platform_label
@@ -23,7 +23,12 @@ def exclude_deps_from_features(features):
     return [f for f in features if not f.startswith("dep:")]
 
 def shared_and_per_platform(platform_items, use_legacy_rules_rust_platforms):
-    items, per_platform = compute_select([], items_by_platform_label(platform_items, use_legacy_rules_rust_platforms))
+    by_platform = {}
+    for triple, items in platform_items.items():
+        platform = platform_label(triple, use_legacy_rules_rust_platforms)
+        by_platform.setdefault(platform, set()).update(items)
+
+    items, per_platform = compute_select([], by_platform)
     return sorted(items), per_platform
 
 def render_string_list(items):
@@ -726,13 +731,6 @@ def workspace_dep_data(
 
         package_dep_data = {
             "aliases": aliases,
-            "aliases_by_kind": {
-                kind: shared_and_per_platform(
-                    {triple: names.items() for triple, names in by_triple.items()},
-                    use_legacy_rules_rust_platforms,
-                )
-                for kind, by_triple in aliases_by_kind.items()
-            },
             "binaries": binaries,
             "build_deps": build_deps,
             "build_deps_by_platform": build_deps_by_platform,
@@ -747,6 +745,12 @@ def workspace_dep_data(
             "package_name": package["name"],
             "shared_libraries": shared_libraries,
         }
+        if not use_legacy_rules_rust_platforms:
+            # Triples that share a legacy platform can use different names.
+            package_dep_data["aliases_by_kind"] = {
+                kind: shared_and_per_platform({triple: names.items() for triple, names in by_triple.items()}, False)
+                for kind, by_triple in aliases_by_kind.items()
+            }
         lint_config = lint_configs.get(bazel_package)
         if lint_config:
             package_dep_data["lint_config"] = lint_config

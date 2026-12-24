@@ -7,8 +7,6 @@ def _source_repository_impl(ctx):
         "src/lib.rs",
         "vendor/dependency/Cargo.toml",
         "vendor/dependency/src/lib.rs",
-        "vendor/runtime/Cargo.toml",
-        "vendor/runtime/src/lib.rs",
     ]:
         ctx.template(path, Label("//external_path_dependency:fixture/" + path), executable = False)
     ctx.file("BUILD.bazel", "exports_files([\"Cargo.toml\", \"Cargo.lock\"])\n")

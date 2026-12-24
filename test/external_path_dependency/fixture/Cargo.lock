@@ -6,10 +6,5 @@ version = "0.1.0"
 dependencies = ["vendored-dependency"]
 
 [[package]]
-name = "runtime"
-version = "0.1.0"
-
-[[package]]
 name = "vendored-dependency"
 version = "0.1.0"
-dependencies = ["runtime"]

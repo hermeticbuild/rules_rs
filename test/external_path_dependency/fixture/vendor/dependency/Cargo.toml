@@ -2,9 +2,3 @@
 name = "vendored-dependency"
 version = "0.1.0"
 edition = "2021"
-
-[target.'cfg(target_env = "gnu")'.dependencies]
-gnu-runtime = { package = "runtime", version = "0.1", features = ["gnu"] }
-
-[target.'cfg(target_env = "musl")'.dependencies]
-runtime = { version = "0.1", features = ["musl"] }

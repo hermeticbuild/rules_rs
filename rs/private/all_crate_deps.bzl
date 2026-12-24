@@ -51,6 +51,8 @@ def crate_aliases(dep_data, platforms, normal = False, normal_dev = False, build
     """
     if not (normal or normal_dev or build):
         return dep_data["aliases"]
+    if "aliases_by_kind" not in dep_data:
+        fail("aliases() does not support `normal`, `normal_dev` and `build` with `use_legacy_rules_rust_platforms`")
 
     specs = [
         dep_data["aliases_by_kind"][kind]
