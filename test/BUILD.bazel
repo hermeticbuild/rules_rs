@@ -39,8 +39,18 @@ build_test(
 )
 
 build_test(
-    name = "renamed_rules_rs_test",
-    targets = ["@renamed_rules_rs//:lib"],
+    name = "other_module_test",
+    targets = ["@other_module//:lib"],
+)
+
+# Only the legacy hub has the NixOS platform of the annotation that these hubs share.
+build_test(
+    name = "shared_annotation_test",
+    target_compatible_with = ["@platforms//os:linux"],
+    targets = [
+        "@shared_annotation//vendored-dependency",
+        "@shared_annotation_legacy//vendored-dependency",
+    ],
 )
 
 sh_test(

@@ -36,14 +36,6 @@ def merge_structured_dep_specs(specs, platforms, filter_prefix):
     deps, per_platform = compute_select(merged_deps, merged_by_platform)
     return sorted(deps), per_platform
 
-def _select(branches, default):
-    # A string would be resolved in the calling package, where rules_rs can have another name. The
-    # legacy rules_rust platforms stay strings, since the caller can use another copy of rules_rust.
-    return select({
-        Label(platform) if platform.startswith("@rules_rs//") else platform: branches[platform]
-        for platform in sorted(branches)
-    } | {"//conditions:default": default})
-
 def all_crate_deps(
         dep_data,
         platforms,
@@ -70,4 +62,6 @@ def all_crate_deps(
     if not per_platform:
         return deps
 
-    return deps + _select(per_platform, [])
+    branches = {platform: deps for platform, deps in sorted(per_platform.items())}
+    branches["//conditions:default"] = []
+    return deps + select(branches)

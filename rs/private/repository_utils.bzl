@@ -34,10 +34,13 @@ def render_select(non_platform_items, platform_items, use_legacy_rules_rust_plat
 
     return common_items, _format_branches(branches)
 
-def render_rustc_flags(flags, flags_select, use_legacy_rules_rust_platforms):
+def render_rustc_flags(flags, flags_select, triples, use_legacy_rules_rust_platforms):
     if use_legacy_rules_rust_platforms:
         # Triples can share a label or its constraints there, so keep what has always been generated.
         return render_select(flags, flags_select, use_legacy_rules_rust_platforms)
+
+    # The annotation can apply to other hubs too, and list triples that only exist there.
+    flags_select = {triple: items for triple, items in flags_select.items() if triple in triples}
     if not flags_select:
         return flags, ""
 
@@ -338,7 +341,7 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
     build_script_compile_data = [str(label) for label in getattr(attr, "build_script_compile_data", [])]
     build_script_data, conditional_build_script_data = render_select(attr.build_script_data, attr.build_script_data_select, use_legacy_rules_rust_platforms)
     build_script_tools, conditional_build_script_tools = render_select(attr.build_script_tools, attr.build_script_tools_select, use_legacy_rules_rust_platforms)
-    rustc_flags, conditional_rustc_flags = render_rustc_flags(attr.rustc_flags, attr.rustc_flags_select, use_legacy_rules_rust_platforms)
+    rustc_flags, conditional_rustc_flags = render_rustc_flags(attr.rustc_flags, attr.rustc_flags_select, attr.crate_features_select, use_legacy_rules_rust_platforms)
     deps, conditional_deps = render_select(attr.deps + bazel_metadata.get("deps", []), attr.deps_select, use_legacy_rules_rust_platforms)
     link_deps, conditional_link_deps = render_select(getattr(attr, "link_deps", []), getattr(attr, "link_deps_select", {}), use_legacy_rules_rust_platforms)
     target_compatible_with, conditional_target_compatible_with = render_select(getattr(attr, "target_compatible_with", []), getattr(attr, "target_compatible_with_select", {}), use_legacy_rules_rust_platforms)

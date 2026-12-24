@@ -1,10 +1,10 @@
-module(name = "renamed_rules_rs")
+module(name = "other_module")
 
-bazel_dep(name = "rules_rs", version = "0.0.0", repo_name = "rs")
+bazel_dep(name = "rules_rs", version = "0.0.0")
 
-crate = use_extension("@rs//rs:extensions.bzl", "crate")
+crate = use_extension("@rules_rs//rs:extensions.bzl", "crate")
 crate.from_cargo(
-    name = "renamed_rules_rs_crates",
+    name = "other_module_crates",
     cargo_lock = "//:Cargo.lock",
     cargo_toml = "//:Cargo.toml",
     incompatible_no_root_alias_targets = True,
@@ -18,4 +18,4 @@ crate.from_cargo(
         "x86_64-unknown-linux-gnu",
     ],
 )
-use_repo(crate, "renamed_rules_rs_crates")
+use_repo(crate, "other_module_crates")

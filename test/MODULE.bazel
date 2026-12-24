@@ -74,11 +74,11 @@ local_path_override(
     path = "..",
 )
 
-# A module that uses rules_rs under another name.
-bazel_dep(name = "renamed_rules_rs", version = "0.0.0")
+# A module other than the root module with its own Cargo workspace.
+bazel_dep(name = "other_module", version = "0.0.0")
 local_path_override(
-    module_name = "renamed_rules_rs",
-    path = "renamed_rules_rs",
+    module_name = "other_module",
+    path = "other_module",
 )
 
 rules_rust = use_extension("@rules_rs//rs:rules_rust.bzl", "rules_rust")
@@ -231,6 +231,50 @@ crate.annotation_select(
         "force-frame-pointers=yes",
     ],
     triples = ["x86_64-unknown-linux-gnu"],
+)
+
+# Two hubs with different platforms that share an annotation.
+crate.from_cargo(
+    name = "shared_annotation",
+    cargo_lock = "@external_workspace//:Cargo.lock",
+    cargo_toml = "@external_workspace//:Cargo.toml",
+    incompatible_no_root_alias_targets = True,
+    incompatible_no_root_crate_data = True,
+    platform_triples = [
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-gnu",
+    ],
+)
+crate.from_cargo(
+    name = "shared_annotation_legacy",
+    cargo_lock = "@external_workspace//:Cargo.lock",
+    cargo_toml = "@external_workspace//:Cargo.toml",
+    incompatible_no_root_alias_targets = True,
+    incompatible_no_root_crate_data = True,
+    platform_triples = [
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-gnu",
+        "x86_64-unknown-nixos-gnu",
+    ],
+    use_legacy_rules_rust_platforms = True,
+)
+use_repo(crate, "shared_annotation", "shared_annotation_legacy")
+
+crate.annotation_select(
+    crate = "vendored-dependency",
+    repositories = [
+        "shared_annotation",
+        "shared_annotation_legacy",
+    ],
+    rustc_flags = [
+        "-C",
+        "force-frame-pointers=yes",
+    ],
+    triples = [
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-gnu",
+        "x86_64-unknown-nixos-gnu",
+    ],
 )
 
 # Workspace member whose Cargo.toml lives at the bazel workspace root.

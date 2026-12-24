@@ -227,9 +227,6 @@ workspace member can load `aliases()`, `all_crate_deps()`, and `crate_data()`
 from `@crates//<cargo-package-name>:data.bzl`, including a member at the
 workspace root. The `PACKAGES` dictionary in `@crates//:packages.bzl` maps
 Bazel package paths to Cargo package names.
-The platforms in `crate_data()` are strings such as
-`@rules_rs//rs/platforms/config:x86_64-unknown-linux-gnu`, so a `select()` on them
-needs rules_rs under that name.
 
 By default, `crate.from_cargo` also generates `@crates//:data.bzl` and the
 helpers in `@crates//:defs.bzl`, and warns that both files will be removed

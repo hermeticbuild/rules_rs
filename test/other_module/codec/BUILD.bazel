@@ -1,4 +1,4 @@
-load("@rs//rs:rust_library.bzl", "rust_library")
+load("@rules_rs//rs:rust_library.bzl", "rust_library")
 
 rust_library(
     name = "codec",
