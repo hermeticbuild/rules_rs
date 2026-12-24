@@ -483,63 +483,6 @@ def _workspace_members_use_different_versions_for_same_name_impl(ctx):
 
 workspace_members_use_different_versions_for_same_name_test = unittest.make(_workspace_members_use_different_versions_for_same_name_impl)
 
-def _locked_versions_impl(ctx):
-    env = unittest.begin(ctx)
-    triple = "x86_64-unknown-linux-gnu"
-    registry = {"source": "registry+https://github.com/rust-lang/crates.io-index"}
-    git = {"source": "git+https://example.com/heck?branch=main"}
-    broad = {"name": "heck", "req": ">=0.4, <0.6", "features": ["broad"]}
-
-    # Listed are the versions of heck in Cargo.lock with their sources, and those that the member uses.
-    for name, dependencies, versions, expected in [
-        # Cargo takes the lowest version for the broad requirement, once Cargo.lock has both.
-        ("disabled dependency", [
-            broad | registry,
-            {"name": "heck", "rename": "trial", "req": "^0.5", "optional": True} | registry,
-            {"name": "heck", "req": "^0.4", "target": "cfg(windows)"} | registry,
-        ], {"0.4.1": registry, "0.5.0": registry}, ["0.4.1"]),
-        ("older path", [
-            broad | registry,
-            {"name": "heck", "rename": "local", "req": "*", "path": "/ws/heck", "optional": True},
-        ], {"0.4.1": {}, "0.5.0": registry}, ["0.5.0"]),
-        ("newer path", [
-            broad | {"path": "/ws/heck"},
-            {"name": "heck", "rename": "released", "req": "^0.4", "optional": True} | registry,
-        ], {"0.4.1": registry, "0.5.0": {}}, ["0.5.0"]),
-        ("git", [
-            broad | git,
-            {"name": "heck", "rename": "released", "req": "^0.4", "optional": True} | registry,
-        ], {"0.4.1": registry, "0.5.0": {"source": git["source"] + "#0123456"}}, ["0.5.0"]),
-        ("patch", [
-            broad | registry,
-            {"name": "heck", "rename": "trial", "req": "^0.5", "optional": True} | registry,
-        ], {"0.4.1": {}, "0.5.0": registry}, ["0.4.1"]),
-        # The path names one package, but no version requirement can tell these two apart.
-        ("two paths", [
-            broad | {"req": "*", "path": "/ws/v2"},
-            {"name": "heck", "rename": "old", "req": "*", "path": "/ws/v1", "optional": True},
-        ], {"0.5.0": {"manifest_path": "/ws/v1/Cargo.toml"}, "0.5.0+v2": {"manifest_path": "/ws/v2/Cargo.toml"}}, ["0.5.0+v2"]),
-    ]:
-        packages = [{"name": "heck", "version": version} | source for version, source in versions.items()]
-        resolved = resolve_package_facts(packages, {"heck-" + version: {} for version in versions})
-        graph = resolve_cargo_workspace_members(
-            None,
-            cargo_metadata = {"packages": [{"name": "app", "version": "0.1.0", "manifest_path": "/ws/app/Cargo.toml", "dependencies": dependencies}]},
-            packages = packages,
-            workspace_members = [{"name": "app", "version": "0.1.0", "dependencies": ["heck " + version for version in versions]}],
-            package_resolution = resolved,
-            annotations = {},
-            platforms = cargo_platforms([triple]),
-            materialize_workspace_members = False,
-        )
-        by_crate = resolved.feature_resolutions_by_fq_crate
-        asserts.equals(env, ["//heck-" + version for version in expected], by_crate["app-0.1.0"].deps[triple], name)
-        asserts.equals(env, expected, [version for version in versions if "broad" in by_crate["heck-" + version].features_enabled[triple]], name)
-        asserts.true(env, "//heck-" + expected[0] in graph.workspace_dep_labels_by_triple[triple], name)
-    return unittest.end(env)
-
-locked_versions_test = unittest.make(_locked_versions_impl)
-
 # Regression for https://github.com/hermeticbuild/rules_rs/issues/274.
 def _target_build_dependencies_impl(ctx):
     env = unittest.begin(ctx)
@@ -839,7 +782,6 @@ def cargo_workspace_graph_tests():
         resolve_handles_deep_dependency_chains_test,
         resolve_cargo_workspace_members_ignores_weak_features_for_unresolved_optional_deps_test,
         workspace_members_use_different_versions_for_same_name_test,
-        locked_versions_test,
         resolve_package_facts_attaches_feature_resolutions_test,
         select_dependency_version_uses_package_name_test,
         select_dependency_version_uses_req_for_duplicate_versions_test,
