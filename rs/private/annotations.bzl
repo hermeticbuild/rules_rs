@@ -1,4 +1,5 @@
 load("@bazel_skylib//lib:structs.bzl", "structs")
+load("//rs/platforms:triples.bzl", "ALL_TARGET_TRIPLES")
 
 def _crate_annotation(
         additive_build_file = None,
@@ -164,7 +165,7 @@ def _annotation_values(annotation):
         values.pop(field, None)
     return values
 
-def _merge_annotation_select(selects, annotation, crate, version, cfg_name):
+def _merge_annotation_select(selects, annotation, triples, crate, version, cfg_name):
     selected_values = _annotation_values(annotation)
     for field, select_field in _SELECTABLE_ANNOTATION_FIELDS.items():
         value = selected_values.get(field)
@@ -176,7 +177,7 @@ def _merge_annotation_select(selects, annotation, crate, version, cfg_name):
         # dictionaries so wildcard and exact selections can compose by key.
         selected_value = dict(value) if field == "build_script_env" else [str(item) for item in value]
         platform_values = dict(selects.get(select_field, {}))
-        for triple in annotation.triples:
+        for triple in triples:
             if triple in platform_values:
                 fail("Duplicate crate.annotation_select for %s version %s triple %s field %s in repo %s" % (crate, version, triple, field, cfg_name))
             platform_values[triple] = selected_value
@@ -233,7 +234,7 @@ def _annotation_entry():
         "selects": {},
     }
 
-def build_annotation_map(mod, cfg_name, platform_triples):
+def build_annotation_map(mod, cfg_name, platform_triples, use_legacy_rules_rust_platforms = False):
     """Build mapping {crate: {version|\"*\": annotation}} for a cfg name."""
     annotations = {}
     for annotation in mod.tags.annotation:
@@ -254,7 +255,19 @@ def build_annotation_map(mod, cfg_name, platform_triples):
         version_key = annotation.version or "*"
         crate_map = annotations.setdefault(annotation.crate, {})
         entry = crate_map.setdefault(version_key, _annotation_entry())
-        _merge_annotation_select(entry["selects"], annotation, annotation.crate, version_key, cfg_name)
+        triples = annotation.triples
+        if not use_legacy_rules_rust_platforms:
+            # Skip triples without a platform that are meant for another hub with this annotation. Others
+            # without a platform are typos and must fail, and a crate can be built for one the hub lacks.
+            other_triples = set([
+                triple
+                for cfg in mod.tags.from_cargo
+                if not annotation.repositories or cfg.name in annotation.repositories
+                for triple in cfg.platform_triples
+                if triple not in ALL_TARGET_TRIPLES
+            ])
+            triples = [triple for triple in triples if triple not in other_triples]
+        _merge_annotation_select(entry["selects"], annotation, triples, annotation.crate, version_key, cfg_name)
 
     for crate_map in annotations.values():
         wildcard_entry = crate_map.get("*")

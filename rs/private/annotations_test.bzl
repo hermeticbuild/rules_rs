@@ -6,11 +6,12 @@ _TRIPLES = [
     "x86_64-unknown-linux-gnu",
 ]
 
-def _mod(annotations = [], annotation_selects = []):
+def _mod(annotations = [], annotation_selects = [], hubs = {}):
     return struct(
         tags = struct(
             annotation = annotations,
             annotation_select = annotation_selects,
+            from_cargo = [struct(name = name, platform_triples = triples) for name, triples in hubs.items()],
         ),
     )
 
@@ -60,10 +61,10 @@ def _annotation(crate, version = "*", repositories = [], **kwargs):
     values.update(kwargs)
     return struct(crate = crate, repositories = repositories, version = version, **values)
 
-def _annotation_select(crate, triples, version = "*", **kwargs):
+def _annotation_select(crate, triples, version = "*", repositories = [], **kwargs):
     values = dict(_ANNOTATION_SELECT_DEFAULTS)
     values.update(kwargs)
-    return struct(crate = crate, repositories = [], triples = triples, version = version, **values)
+    return struct(crate = crate, repositories = repositories, triples = triples, version = version, **values)
 
 def _exact_annotation_replaces_wildcard_and_composes_with_select_impl(ctx):
     env = unittest.begin(ctx)
@@ -227,6 +228,37 @@ def _selected_windows_gnullvm_annotation_keeps_implicit_values_impl(ctx):
 
     return unittest.end(env)
 
+def _selects_skip_platforms_of_other_hubs_impl(ctx):
+    env = unittest.begin(ctx)
+    mac, linux = _TRIPLES
+    nixos = "x86_64-unknown-nixos-gnu"
+    typo = "x86_64-unknown-linux-gun"
+    musl = "x86_64-unknown-linux-musl"
+    fields = ["build_script_data", "build_script_tools", "crate_features", "deps", "link_deps", "rustc_flags", "target_compatible_with"]
+    values = {field: ["//:" + field] for field in fields} | {"build_script_env": {"A": "1"}}
+    for name, legacy, triples, repositories, expected in [
+        ("shared", False, [linux, nixos], [], [linux]),
+        ("only for the other hub", False, [nixos], ["repo", "nixos"], []),
+        # A crate can also be built for a platform that only the other hub lists.
+        ("platform of the other hub", False, [linux, musl], [], [linux, musl]),
+        # Every hub fails to load with these.
+        ("not shared", False, [linux, nixos], ["repo"], [linux, nixos]),
+        ("typo", False, [linux, typo], [], [linux, typo]),
+        # A legacy platform can stand for a triple that is not in the hub.
+        ("legacy", True, [linux, nixos], [], [linux, nixos]),
+    ]:
+        mod = _mod(
+            annotation_selects = [_annotation_select("example", triples, repositories = repositories, **values)],
+            hubs = {"repo": _TRIPLES, "nixos": [linux, musl, nixos]},
+        )
+        annotation = annotation_for(build_annotation_map(mod, "repo", _TRIPLES, legacy), "example", "1.0.0", "repo")
+        asserts.equals(env, expected, sorted(annotation.build_script_env_select), name)
+        for field in fields:
+            asserts.equals(env, [mac] + sorted(set(expected + [linux])) if expected else [], sorted(getattr(annotation, field + "_select")), "%s: %s" % (name, field))
+    return unittest.end(env)
+
+selects_skip_platforms_of_other_hubs_test = unittest.make(_selects_skip_platforms_of_other_hubs_impl)
+
 def _visibility_uses_annotation_selection_impl(ctx):
     env = unittest.begin(ctx)
     public = [Label("//visibility:public")]
@@ -265,4 +297,5 @@ def annotations_tests():
         wildcard_and_exact_select_payloads_compose_test,
         wildcard_select_composes_with_exact_annotation_test,
         selected_windows_gnullvm_annotation_keeps_implicit_values_test,
+        selects_skip_platforms_of_other_hubs_test,
     )

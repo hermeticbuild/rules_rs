@@ -741,7 +741,7 @@ def _crate_impl(mctx):
             fail("`.from_cargo` is required. Please update %s" % mod.name)
 
         for cfg in mod.tags.from_cargo:
-            annotations = build_annotation_map(mod, cfg.name, cfg.platform_triples)
+            annotations = build_annotation_map(mod, cfg.name, cfg.platform_triples, cfg.use_legacy_rules_rust_platforms)
             if mod.is_root:
                 if mctx.is_dev_dependency(cfg):
                     direct_dev_deps.append(cfg.name)

@@ -1,0 +1,5 @@
+# Only used on NixOS, so no build needs a target that works.
+filegroup(
+    name = "nixos",
+    visibility = ["//visibility:public"],
+)
