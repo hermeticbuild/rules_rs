@@ -1,4 +1,4 @@
-load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
+load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
 load(":all_crate_deps.bzl", "all_crate_deps", "crate_aliases", "merge_structured_dep_specs")
 
 def _merge_structured_dep_specs_dedupes_and_promotes_impl(ctx):
@@ -126,12 +126,58 @@ def _crate_aliases_selects_kinds_impl(ctx):
     return unittest.end(env)
 
 crate_aliases_selects_kinds_test = unittest.make(_crate_aliases_selects_kinds_impl)
+_HECK_DATA = {
+    "aliases_by_kind": {
+        "build_deps": ([], {}),
+        "deps": ([], {"//cfg:linux": [("@hub//heck-0.4.1", "old")]}),
+        "dev_deps": ([], {}),
+    },
+    "build_deps": ["@hub//heck-0.4.1"],
+    "deps": ["@hub//heck-0.4.1", "@hub//heck-0.5.0-rc.1"],
+}
+
+def _repeated_name_impl(ctx):
+    crate_aliases(_HECK_DATA, ctx.attr.platforms, normal = True)
+    return []
+
+_repeated_name = rule(
+    implementation = _repeated_name_impl,
+    attrs = {"platforms": attr.string_list()},
+)
+
+def _repeated_name_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    asserts.expect_failure(env, "the dependencies heck-0.4.1 and heck-0.5.0-rc.1 would both be named heck")
+    return analysistest.end(env)
+
+_repeated_name_test = analysistest.make(_repeated_name_test_impl, expect_failure = True)
+
+def _different_names_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(env, {"@hub//heck-0.4.1": "old"}, crate_aliases(_HECK_DATA, ["//cfg:linux"], normal = True))
+    asserts.equals(env, {}, crate_aliases(_HECK_DATA, ["//cfg:linux", "//cfg:windows"], build = True))
+    return unittest.end(env)
+
+different_names_test = unittest.make(_different_names_impl)
 merge_structured_dep_specs_dedupes_and_promotes_test = unittest.make(_merge_structured_dep_specs_dedupes_and_promotes_impl)
 merge_structured_dep_specs_applies_filter_prefix_test = unittest.make(_merge_structured_dep_specs_applies_filter_prefix_impl)
 all_crate_deps_defaults_to_normal_test = unittest.make(_all_crate_deps_defaults_to_normal_impl)
 all_crate_deps_dedupes_across_selected_kinds_test = unittest.make(_all_crate_deps_dedupes_across_selected_kinds_impl)
 
 def all_crate_deps_tests():
+    _repeated_name(
+        name = "repeated_name",
+        # Linux has different names.
+        platforms = [
+            "//cfg:linux",
+            "//cfg:windows",
+        ],
+        tags = ["manual"],
+    )
+    _repeated_name_test(
+        name = "repeated_name_test",
+        target_under_test = ":repeated_name",
+    )
     return unittest.suite(
         "all_crate_deps_tests",
         merge_structured_dep_specs_dedupes_and_promotes_test,
@@ -139,4 +185,5 @@ def all_crate_deps_tests():
         all_crate_deps_defaults_to_normal_test,
         all_crate_deps_dedupes_across_selected_kinds_test,
         crate_aliases_selects_kinds_test,
+        different_names_test,
     )

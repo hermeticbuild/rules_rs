@@ -230,8 +230,10 @@ workspace root. Like `all_crate_deps()`, `aliases()` accepts `normal`,
 Each alias is a Bazel dependency, so a library whose dev dependencies depend on
 it needs `aliases(normal = True)`. With these arguments, the result can contain a
 `select()`. For a build script, Bazel evaluates it for the platform that runs the
-script, like that of `all_crate_deps(build = True)`. The `PACKAGES` dictionary in
-`@crates//:packages.bzl` maps Bazel package paths to Cargo package names.
+script, like that of `all_crate_deps(build = True)`. These arguments need the
+rules_rs platforms, and fail if two versions of a crate would have the same name.
+The `PACKAGES` dictionary in `@crates//:packages.bzl` maps Bazel package paths to
+Cargo package names.
 The platforms in `crate_data()` are strings such as
 `@rules_rs//rs/platforms/config:x86_64-unknown-linux-gnu`, so a `select()` on them
 needs rules_rs under that name.

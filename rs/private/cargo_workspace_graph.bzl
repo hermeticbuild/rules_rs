@@ -610,6 +610,7 @@ def workspace_dep_data(
             for kind in ["deps", "build_deps", "dev_deps"]
         }
         enabled_names = {}
+        targets_by_package = {}
         crate_features = {triple: set() for triple in platform_triples}
         deps = {triple: set() for triple in platform_triples}
         build_deps = {triple: set() for triple in platform_triples}
@@ -648,6 +649,7 @@ def workspace_dep_data(
 
             if dep_path and normalize_path(dep_path) == package_manifest_dir:
                 continue
+            targets_by_package.setdefault(dep["name"], set()).add(bazel_target)
             rename = dep.get("rename")
             dep_name = rename or dep["name"]
 
@@ -684,12 +686,18 @@ def workspace_dep_data(
 
         # aliases() without arguments has one name for all kinds and platforms. If the enabled
         # dependencies use different ones, keep the last declaration and its package name.
+        # Also keep it if the crate declares two versions of the package. Without it, both could have
+        # the same name, or a version that Cargo does not use for this name could be linked.
+        ambiguous = set()
+        for targets in targets_by_package.values():
+            if len(targets) > 1:
+                ambiguous.update(targets)
         for bazel_target, names in enabled_names.items():
             if len(names) == 1:
                 name = list(names)[0]
                 if name:
                     aliases[bazel_target] = name
-                else:
+                elif bazel_target not in ambiguous:
                     aliases.pop(bazel_target, None)
 
         if feature_resolutions:

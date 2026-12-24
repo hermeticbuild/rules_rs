@@ -613,6 +613,21 @@ def _dependency_names_impl(ctx):
             dep("wire-codec", dev, rename = "reference"),
             dep("wire-codec", win, rename = "codec", optional = True),
         ], [], (fallback, "codec", None, "reference")),
+        ("two versions with one name", [
+            dep("heck", registry, {"bazel_target": "heck-0.5.0"}),
+            dep("heck", registry, {"bazel_target": "heck-0.4.1"}),
+            dep("heck", registry, {"bazel_target": "heck-0.5.0"}, rename = "trial", optional = True),
+        ], [], ("trial", None, None, None)),
+        # Cargo uses 0.4.1 here, so 0.5.0 must not get its name.
+        ("two versions on different platforms", [
+            dep("heck", registry, {"bazel_target": "heck-0.5.0"}),
+            dep("heck", registry, {"bazel_target": "heck-0.4.1", "target": "cfg(target_os = \"macos\")"}),
+            dep("heck", registry, {"bazel_target": "heck-0.5.0"}, rename = "trial", optional = True),
+        ], [], ("trial", None, None, None)),
+        ("one version", [
+            dep("heck", registry, {"bazel_target": "heck-0.5.0"}),
+            dep("heck", registry, {"bazel_target": "heck-0.5.0"}, rename = "trial", optional = True),
+        ], [], (None, None, None, None)),
         ("library name of underscores", [dep("catalog")], [], ("__", "__", None, None)),
         # Neither rules_rust nor rustc accepts the name café for a dependency.
         ("library name that is not ASCII", [dep("cafe-lib")], [], ("cafe_lib", "cafe_lib", None, None)),
