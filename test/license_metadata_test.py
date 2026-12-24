@@ -13,7 +13,8 @@ def _render(node, parent=0):
     """Renders a license attribute node back to an SPDX expression."""
     operator = node.get("operator")
     if operator is None:
-        return node["kind"]["identifier"]
+        identifier = node["kind"]["identifier"]
+        return identifier + "+" if node.get("or_later") else identifier
     if operator == "WITH":
         text = "%s WITH %s" % (
             _render(node["operands"][0], _PRECEDENCE["WITH"]),

@@ -1,0 +1,103 @@
+load("//:license_metadata_test.bzl", "license_test")
+load(":probes.bzl", "cargo_license_probe")
+
+# Cargo license strings of real crates, analyzed without compiling Rust. Every
+# value goes through the expression parser of `package_metadata`, so the tests
+# cover standard identifiers, custom identifiers, legacy separators, whitespace
+# and malformed values.
+
+cargo_license_probe(
+    name = "compound_probe",
+    license_expression = "(MIT OR Apache-2.0) AND Unicode-3.0",
+)
+
+license_test(
+    name = "compound_license_test",
+    expression = "(MIT OR Apache-2.0) AND Unicode-3.0",
+    purl = "pkg:cargo/compound_probe@0.0.0",
+    target = ":compound_probe_package_metadata",
+)
+
+cargo_license_probe(
+    name = "legacy_separator_probe",
+    license_expression = "MIT/Apache-2.0",
+)
+
+license_test(
+    name = "legacy_separator_license_test",
+    expression = "MIT OR Apache-2.0",
+    purl = "pkg:cargo/legacy_separator_probe@0.0.0",
+    target = ":legacy_separator_probe_package_metadata",
+)
+
+cargo_license_probe(
+    name = "whitespace_probe",
+    license_expression = "MIT\tOR\tApache-2.0",
+)
+
+license_test(
+    name = "whitespace_license_test",
+    expression = "MIT OR Apache-2.0",
+    purl = "pkg:cargo/whitespace_probe@0.0.0",
+    target = ":whitespace_probe_package_metadata",
+)
+
+cargo_license_probe(
+    name = "lowercase_probe",
+    license_expression = "mit or apache-2.0",
+)
+
+license_test(
+    name = "lowercase_license_test",
+    expression = "MIT OR Apache-2.0",
+    purl = "pkg:cargo/lowercase_probe@0.0.0",
+    target = ":lowercase_probe_package_metadata",
+)
+
+cargo_license_probe(
+    name = "or_later_probe",
+    license_expression = "GPL-2.0+",
+)
+
+license_test(
+    name = "or_later_license_test",
+    expression = "GPL-2.0+",
+    purl = "pkg:cargo/or_later_probe@0.0.0",
+    target = ":or_later_probe_package_metadata",
+)
+
+cargo_license_probe(
+    name = "custom_ref_probe",
+    license_expression = "MIT OR LicenseRef-company",
+)
+
+license_test(
+    name = "custom_ref_license_test",
+    expression = "MIT OR LicenseRef-company",
+    purl = "pkg:cargo/custom_ref_probe@0.0.0",
+    target = ":custom_ref_probe_package_metadata",
+)
+
+cargo_license_probe(
+    name = "custom_identifier_probe",
+    license_expression = "Company-Proprietary",
+)
+
+license_test(
+    name = "custom_identifier_license_test",
+    expression = "Company-Proprietary",
+    purl = "pkg:cargo/custom_identifier_probe@0.0.0",
+    target = ":custom_identifier_probe_package_metadata",
+)
+
+cargo_license_probe(
+    name = "malformed_probe",
+    license_expression = "MIT/",
+)
+
+license_test(
+    name = "malformed_license_test",
+    expression = "NOASSERTION",
+    purl = "pkg:cargo/malformed_probe@0.0.0",
+    target = ":malformed_probe_package_metadata",
+)

@@ -1,5 +1,6 @@
 load("@package_metadata//licenses:defs.bzl", "license", "license_kind")
 load("@package_metadata//rules:package_metadata.bzl", "package_metadata")
+load("@rules_rs_license_compat//:defs.bzl", "cargo_license")
 load(
     "@rules_rust//rust/private:rust.bzl",
     _rust_library = "rust_library",
@@ -10,19 +11,6 @@ load("//rs:rust_binary.bzl", "rust_binary")
 load("//rs:rust_library.bzl", "rust_library")
 load("//rs:rust_proc_macro.bzl", "rust_proc_macro")
 load(":select_utils.bzl", "platform_label")
-
-def _is_license_expression(value):
-    """Returns True when a Cargo license value is an SPDX expression, not one idstring."""
-    for marker in [" ", "(", ")", "/", "+"]:
-        if marker in value:
-            return True
-    return False
-
-def _normalize_cargo_license_expression(value):
-    """Rewrites the legacy Cargo `/` separator to the SPDX `OR` operator."""
-    if "/" not in value:
-        return value
-    return " OR ".join([part.strip() for part in value.split("/") if part.strip()])
 
 def rust_crate(
         name,
@@ -66,18 +54,17 @@ def rust_crate(
         build_script_compile_data = []):
     license_attributes = []
     expression = license_expression.strip()
-    if expression and _is_license_expression(expression):
-        license(
+    if expression:
+        license_attributes.append(cargo_license(
             name = name + "_license",
-            expression = _normalize_cargo_license_expression(expression),
+            expression = expression,
             text = license_file,
-        )
-        license_attributes.append(":" + name + "_license")
-    elif expression or license_file:
+        ))
+    elif license_file:
         license_kind(
             name = name + "_license_kind",
-            identifier = expression or "NOASSERTION",
-            full_name = expression or "License specified in Cargo license-file",
+            identifier = "NOASSERTION",
+            full_name = "License specified in Cargo license-file",
         )
         license(
             name = name + "_license",
