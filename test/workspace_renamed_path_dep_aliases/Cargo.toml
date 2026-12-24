@@ -1,5 +1,5 @@
 [workspace]
-members = ["consumer", "dep-crate", "named-lib"]
+members = ["consumer", "dep-crate", "patch-consumer"]
 resolver = "2"
 
 [patch.crates-io]

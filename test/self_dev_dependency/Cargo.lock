@@ -7,12 +7,4 @@ name = "mycrate"
 version = "0.1.0"
 dependencies = [
  "mycrate",
- "mycrate-testing",
-]
-
-[[package]]
-name = "mycrate-testing"
-version = "0.1.0"
-dependencies = [
- "mycrate",
 ]

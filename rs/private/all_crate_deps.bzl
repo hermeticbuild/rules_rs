@@ -44,37 +44,6 @@ def _select(branches, default):
         for platform in sorted(branches)
     } | {"//conditions:default": default})
 
-def _check_names(names, deps):
-    crates = {}
-    for dep in deps:
-        if dep in names:
-            continue
-
-        # Only crates of a hub have no alias. Their label ends with <name>-<version>, and a name has no dots.
-        crate = dep.rpartition("/")[2]
-        name = crate.partition(".")[0].rpartition("-")[0]
-        if crates.setdefault(name, crate) != crate:
-            fail("aliases(): the dependencies %s and %s would both be named %s. Rename one of them in Cargo.toml" % (crates[name], crate, name.replace("-", "_")))
-
-def crate_aliases(dep_data, platforms, normal = False, normal_dev = False, build = False):
-    """Returns the aliases of the dependencies of the given kinds, or of every kind by default.
-
-    With kinds, the result contains a select() if the aliases depend on the platform.
-    """
-    if not (normal or normal_dev or build):
-        return dep_data["aliases"]
-    if "aliases_by_kind" not in dep_data:
-        fail("aliases() does not support `normal`, `normal_dev` and `build` with `use_legacy_rules_rust_platforms`")
-
-    kinds = [kind for kind, selected in [("deps", normal), ("dev_deps", normal_dev), ("build_deps", build)] if selected]
-    names, per_platform = merge_structured_dep_specs([dep_data["aliases_by_kind"][kind] for kind in kinds], platforms, None)
-    deps, deps_per_platform = merge_structured_dep_specs([_kind_dep_spec(dep_data, kind) for kind in kinds], platforms, None)
-    for platform in platforms:
-        _check_names(dict(names + per_platform.get(platform, [])), deps + deps_per_platform.get(platform, []))
-    if not per_platform:
-        return dict(names)
-    return dict(names) | _select({platform: dict(names) for platform, names in per_platform.items()}, {})
-
 def all_crate_deps(
         dep_data,
         platforms,

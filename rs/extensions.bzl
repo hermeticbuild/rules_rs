@@ -609,18 +609,18 @@ filegroup(
 
 def _render_root_defs(resolved_platforms, hub_name):
     return """load(":data.bzl", "DEP_DATA")
-load("@rules_rs//rs/private:all_crate_deps.bzl", _all_crate_deps = "all_crate_deps", _crate_aliases = "crate_aliases")
+load("@rules_rs//rs/private:all_crate_deps.bzl", _all_crate_deps = "all_crate_deps")
 
 _PLATFORMS = [
     {platforms}
 ]
 
-def aliases(package_name = None, normal = False, normal_dev = False, build = False):
+def aliases(package_name = None):
     dep_data = DEP_DATA.get(package_name or native.package_name())
     if not dep_data:
         return {{}}
 
-    return _crate_aliases(dep_data, _PLATFORMS, normal = normal, normal_dev = normal_dev, build = build)
+    return dep_data["aliases"]
 
 def crate_name(package_name = None):
     dep_data = DEP_DATA.get(package_name or native.package_name())
@@ -672,15 +672,15 @@ def _write_package_data(files, dep_data, platforms, hub_name):
     for data in dep_data.values():
         name = data["package_name"]
         files.setdefault(name + "/BUILD.bazel", "")
-        files[name + "/data.bzl"] = """load("@rules_rs//rs/private:all_crate_deps.bzl", _all_crate_deps = "all_crate_deps", _crate_aliases = "crate_aliases")
+        files[name + "/data.bzl"] = """load("@rules_rs//rs/private:all_crate_deps.bzl", _all_crate_deps = "all_crate_deps")
 
 _CRATE_DATA = {crate_data}
 
 def crate_data():
     return _CRATE_DATA
 
-def aliases(normal = False, normal_dev = False, build = False):
-    return _crate_aliases(_CRATE_DATA, _CRATE_DATA["platforms"], normal = normal, normal_dev = normal_dev, build = build)
+def aliases():
+    return _CRATE_DATA["aliases"]
 
 def all_crate_deps(
         normal = False,

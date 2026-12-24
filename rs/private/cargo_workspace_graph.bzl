@@ -574,20 +574,6 @@ def resolve_cargo_workspace_members(
         workspace_dep_by_rename = workspace_dep_by_rename,
     )
 
-_LIBRARY_KINDS = ["cdylib", "dylib", "lib", "proc-macro", "rlib", "staticlib"]
-
-def _library_crate_name(package):
-    """Returns the crate name of a package, which `[lib] name` in Cargo.toml can change."""
-    for target in package.get("targets", []):
-        name = target["name"].replace("-", "_")
-
-        # rules_rust only accepts ASCII crate names.
-        if all([c == "_" or c.isalnum() for c in name.elems()]):
-            for kind in target.get("kind", []):
-                if kind in _LIBRARY_KINDS:
-                    return name
-    return package["name"].replace("-", "_")
-
 def workspace_dep_data(
         *,
         cargo_metadata,
@@ -598,19 +584,9 @@ def workspace_dep_data(
         use_legacy_rules_rust_platforms,
         lint_configs = {}):
     platform_triples = platforms.bits.keys()
-    crate_names = {
-        normalize_path(package["manifest_path"]).removesuffix("/Cargo.toml"): _library_crate_name(package)
-        for package in cargo_metadata["packages"]
-    }
     dep_data = {}
     for package in cargo_metadata["packages"]:
         aliases = {}
-        aliases_by_kind = {
-            kind: {triple: {} for triple in platform_triples}
-            for kind in ["deps", "build_deps", "dev_deps"]
-        }
-        enabled_names = {}
-        targets_by_package = {}
         crate_features = {triple: set() for triple in platform_triples}
         deps = {triple: set() for triple in platform_triples}
         build_deps = {triple: set() for triple in platform_triples}
@@ -649,13 +625,8 @@ def workspace_dep_data(
 
             if dep_path and normalize_path(dep_path) == package_manifest_dir:
                 continue
-            targets_by_package.setdefault(dep["name"], set()).add(bazel_target)
             rename = dep.get("rename")
             dep_name = rename or dep["name"]
-
-            # The name of the member's Bazel target can differ from the name of its crate. The name is
-            # None if the target already has it: the hub builds other crates with the right name.
-            name = rename.replace("-", "_") if rename else dep_path and crate_names.get(normalize_path(dep_path))
             if rename or dep_path:
                 aliases[bazel_target] = dep_name.replace("-", "_")
 
@@ -664,13 +635,10 @@ def workspace_dep_data(
             kind = dep["kind"]
             if kind == "dev":
                 target_deps = dev_deps
-                kind_aliases = aliases_by_kind["dev_deps"]
             elif kind == "build":
                 target_deps = build_deps
-                kind_aliases = aliases_by_kind["build_deps"]
             else:
                 target_deps = deps
-                kind_aliases = aliases_by_kind["deps"]
 
             optional = dep.get("optional")
             for triple in match:
@@ -680,25 +648,6 @@ def workspace_dep_data(
                         continue
 
                 target_deps[triple].add(bazel_target)
-                enabled_names.setdefault(bazel_target, set()).add(name)
-                if name:
-                    kind_aliases[triple][bazel_target] = name
-
-        # aliases() without arguments has one name for all kinds and platforms. If the enabled
-        # dependencies use different ones, keep the last declaration and its package name.
-        # Also keep it if the crate declares two versions of the package. Without it, both could have
-        # the same name, or a version that Cargo does not use for this name could be linked.
-        ambiguous = set()
-        for targets in targets_by_package.values():
-            if len(targets) > 1:
-                ambiguous.update(targets)
-        for bazel_target, names in enabled_names.items():
-            if len(names) == 1:
-                name = list(names)[0]
-                if name:
-                    aliases[bazel_target] = name
-                elif bazel_target not in ambiguous:
-                    aliases.pop(bazel_target, None)
 
         if feature_resolutions:
             for triple in platform_triples:
@@ -718,7 +667,7 @@ def workspace_dep_data(
             "build_deps_by_platform": build_deps_by_platform,
             "crate_features": crate_features,
             "crate_features_by_platform": crate_features_by_platform,
-            "crate_name": crate_names[package_manifest_dir],
+            "crate_name": package["name"].replace("-", "_"),
             "deps": deps,
             "deps_by_platform": deps_by_platform,
             "dev_deps": dev_deps,
@@ -727,12 +676,6 @@ def workspace_dep_data(
             "package_name": package["name"],
             "shared_libraries": shared_libraries,
         }
-        if not use_legacy_rules_rust_platforms:
-            # Triples that share a legacy platform can use different names.
-            package_dep_data["aliases_by_kind"] = {
-                kind: shared_and_per_platform({triple: names.items() for triple, names in by_triple.items()}, False)
-                for kind, by_triple in aliases_by_kind.items()
-            }
         lint_config = lint_configs.get(bazel_package)
         if lint_config:
             package_dep_data["lint_config"] = lint_config

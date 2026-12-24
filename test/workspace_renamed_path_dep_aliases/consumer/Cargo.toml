@@ -4,5 +4,5 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-named-lib = { path = "../named-lib" }
+patch-consumer = { path = "../patch-consumer" }
 renamed-dep = { package = "dep-crate", path = "../dep-crate" }

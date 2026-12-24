@@ -4,7 +4,7 @@ load("@rs//rs:rust_library.bzl", "rust_library")
 rust_library(
     name = "lib",
     srcs = ["src/lib.rs"],
-    aliases = aliases(normal = True),
+    aliases = aliases(),
     visibility = ["//visibility:public"],
     deps = all_crate_deps(normal = True),
 )

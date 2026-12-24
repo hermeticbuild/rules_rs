@@ -1,6 +1,5 @@
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load(":all_crate_deps.bzl", "crate_aliases")
-load(":cargo_workspace_graph.bzl", "cargo_platforms", "cargo_toml_dependencies", "cargo_toml_fact", "locked_dependency_versions", "new_feature_resolutions", "resolve_cargo_workspace_members", "resolve_package_facts", "select_dependency_version", "split_lockfile_packages", "workspace_dep_data")
+load(":cargo_workspace_graph.bzl", "cargo_platforms", "cargo_toml_dependencies", "cargo_toml_fact", "locked_dependency_versions", "new_feature_resolutions", "resolve_cargo_workspace_members", "resolve_package_facts", "select_dependency_version", "split_lockfile_packages")
 load(":resolver.bzl", "resolve")
 
 def _select_dependency_version_uses_package_name_impl(ctx):
@@ -537,148 +536,6 @@ def _optional_dependency_features_impl(ctx):
 
 optional_dependency_features_test = unittest.make(_optional_dependency_features_impl)
 
-def _dependency_names_impl(ctx):
-    env = unittest.begin(ctx)
-    linux = "x86_64-unknown-linux-gnu"
-    windows = "x86_64-pc-windows-msvc"
-    build = {"kind": "build"}
-    dev = {"kind": "dev"}
-    unix = {"target": "cfg(unix)"}
-    win = {"target": "cfg(windows)"}
-
-    # The libraries of the members wire-codec, catalog and cafe-lib are called wire, __ and café.
-    # xml-rs is outside the workspace, so its library's name is unknown.
-    def dep(name, *args, rename = None, optional = False):
-        result = {"name": name, "kind": None, "path": "/ws/" + name, "bazel_target": name, "optional": optional}
-        if rename:
-            result["rename"] = rename
-        for arg in args:
-            result = result | arg
-        return result
-
-    registry = {"path": None}
-
-    # Where the enabled dependencies disagree, aliases() keeps the last declaration under its package name.
-    fallback = "the last declaration"
-
-    # Listed are the names for aliases(), and for its arguments normal, build and normal_dev. A pair
-    # has the names on Linux and on Windows. None means that the crate keeps its own name.
-    for name, dependencies, enabled, expected in [
-        ("disabled build dependency", [
-            dep("wire-codec", rename = "wire_codec", optional = True),
-            dep("wire-codec", build, optional = True),
-        ], ["dep:wire_codec"], ("wire_codec", "wire_codec", None, None)),
-        ("disabled normal dependency", [
-            dep("wire-codec", build, optional = True),
-            dep("wire-codec", rename = "wire_codec", optional = True),
-        ], ["dep:wire-codec"], ("wire", None, "wire", None)),
-        ("disabled dependency", [
-            dep("wire-codec", optional = True),
-        ], [], (fallback, None, None, None)),
-        ("library name for tests", [
-            dep("wire-codec", rename = "wire_codec", optional = True),
-            dep("wire-codec", dev),
-        ], ["dep:wire_codec"], (fallback, "wire_codec", None, "wire")),
-        ("known and unknown names", [
-            dep("xml-rs", rename = "xml"),
-            dep("xml-rs", build),
-        ], [], (fallback, "xml", None, None)),
-        ("unknown and known names", [
-            dep("xml-rs", build),
-            dep("xml-rs", rename = "xml"),
-        ], [], (fallback, "xml", None, None)),
-        ("known and unknown names on different platforms", [
-            dep("xml-rs", unix, rename = "xml"),
-            dep("xml-rs", win),
-        ], [], (fallback, ("xml", None), None, None)),
-        ("different names on different platforms", [
-            dep("xml-rs", registry, rename = "layout", optional = True),
-            dep("xml-rs", registry, rename = "terminal", optional = True),
-            dep("xml-rs", registry, dev, rename = "layout"),
-        ], {linux: ["dep:layout"], windows: ["dep:terminal"]}, (fallback, ("layout", "terminal"), None, "layout")),
-        ("rename for tests", [
-            dep("xml-rs", dev, rename = "reference"),
-            dep("xml-rs", unix, optional = True),
-        ], ["dep:xml-rs"], (fallback, None, None, "reference")),
-        ("rename for tests of a disabled dependency", [
-            dep("xml-rs", dev, rename = "reference"),
-            dep("xml-rs", unix, optional = True),
-        ], [], ("reference", None, None, "reference")),
-        ("rename of a registry crate for tests", [
-            dep("xml-rs", registry, dev, rename = "reference"),
-            dep("xml-rs", registry, unix),
-        ], [], (fallback, None, None, "reference")),
-        ("disabled dependency after a disagreement", [
-            dep("wire-codec", rename = "codec"),
-            dep("wire-codec", dev, rename = "reference"),
-            dep("wire-codec", win, rename = "codec", optional = True),
-        ], [], (fallback, "codec", None, "reference")),
-        ("two versions with one name", [
-            dep("heck", registry, {"bazel_target": "heck-0.5.0"}),
-            dep("heck", registry, {"bazel_target": "heck-0.4.1"}),
-            dep("heck", registry, {"bazel_target": "heck-0.5.0"}, rename = "trial", optional = True),
-        ], [], ("trial", None, None, None)),
-        # Cargo uses 0.4.1 here, so 0.5.0 must not get its name.
-        ("two versions on different platforms", [
-            dep("heck", registry, {"bazel_target": "heck-0.5.0"}),
-            dep("heck", registry, {"bazel_target": "heck-0.4.1", "target": "cfg(target_os = \"macos\")"}),
-            dep("heck", registry, {"bazel_target": "heck-0.5.0"}, rename = "trial", optional = True),
-        ], [], ("trial", None, None, None)),
-        ("one version", [
-            dep("heck", registry, {"bazel_target": "heck-0.5.0"}),
-            dep("heck", registry, {"bazel_target": "heck-0.5.0"}, rename = "trial", optional = True),
-        ], [], (None, None, None, None)),
-        ("library name of underscores", [dep("catalog")], [], ("__", "__", None, None)),
-        # Neither rules_rust nor rustc accepts the name café for a dependency.
-        ("library name that is not ASCII", [dep("cafe-lib")], [], ("cafe_lib", "cafe_lib", None, None)),
-    ]:
-        dep_data = workspace_dep_data(
-            cargo_metadata = {"packages": [
-                {
-                    "name": package,
-                    "version": "1.0.0",
-                    "manifest_path": "/ws/%s/Cargo.toml" % package,
-                    "dependencies": package_dependencies,
-                    "targets": [{"kind": ["lib"], "name": library}],
-                }
-                for package, library, package_dependencies in [
-                    ("app", "app", dependencies),
-                    ("cafe-lib", "café", []),
-                    ("catalog", "__", []),
-                    ("wire-codec", "wire", []),
-                ]
-            ]},
-            feature_resolutions_by_fq_crate = {
-                "app-1.0.0": struct(features_enabled = enabled if type(enabled) == "dict" else {linux: enabled, windows: enabled}),
-            },
-            platforms = cargo_platforms([linux, windows]),
-            repo_root = "/ws",
-            workspace_package = "",
-            use_legacy_rules_rust_platforms = False,
-        )
-        asserts.equals(env, "cafe_lib", dep_data["cafe-lib"]["crate_name"])
-
-        label = dependencies[0]["bazel_target"]
-        expected = list(expected)
-        if expected[0] == fallback:
-            expected[0] = [
-                (dependency.get("rename") or dependency["name"]).replace("-", "_")
-                for dependency in dependencies
-                if dependency.get("rename") or dependency["path"]
-            ][-1]
-        got = [crate_aliases(dep_data["app"], []).get(label)]
-        for kind in ["deps", "build_deps", "dev_deps"]:
-            shared, by_platform = dep_data["app"]["aliases_by_kind"][kind]
-            on_linux, on_windows = [
-                dict(shared + by_platform.get("@rules_rs//rs/platforms/config:" + triple, [])).get(label)
-                for triple in [linux, windows]
-            ]
-            got.append(on_linux if on_linux == on_windows else (on_linux, on_windows))
-        asserts.equals(env, expected, got, name)
-    return unittest.end(env)
-
-dependency_names_test = unittest.make(_dependency_names_impl)
-
 def _undeclared_default_feature_impl(ctx):
     env = unittest.begin(ctx)
     triple = "x86_64-unknown-linux-gnu"
@@ -802,7 +659,6 @@ def cargo_workspace_graph_tests():
         select_dependency_version_uses_req_for_duplicate_versions_test,
         split_lockfile_packages_finds_local_package_paths_test,
         optional_dependency_features_test,
-        dependency_names_test,
         undeclared_default_feature_test,
         repeated_dependency_features_test,
     )
