@@ -13,6 +13,7 @@ load("@target_workspace_dep_feature//app:data.bzl", target_workspace_dep_feature
 load("@workspace_default_features//app:data.bzl", workspace_default_features_crate_data = "crate_data")
 load("@workspace_hyphen_dep_aliases//consumer:data.bzl", workspace_hyphen_dep_aliases_aliases = "aliases")
 load("@workspace_renamed_path_dep_aliases//consumer:data.bzl", workspace_renamed_path_dep_aliases_aliases = "aliases")
+load("//:annotation_select_platforms_test.bzl", "annotation_select_platforms_test")
 load("//:cargo_bin_name_test.bzl", "cargo_bin_name_test")
 load("//:license_metadata_test.bzl", "license_test")
 load("//:rustdoc_musl_unwind_test.bzl", "rustdoc_musl_unwind_link_flags_test")
@@ -29,6 +30,11 @@ exports_files(
 )
 
 target_triple_constraints_test()
+
+annotation_select_platforms_test(
+    name = "annotation_select_platforms_test",
+    target = "@macos_annotation//vendored-dependency",
+)
 
 # Added to itoa's compile_data by a crate.annotation in MODULE.bazel.
 exports_files(["annotation_compile_data.txt"])
