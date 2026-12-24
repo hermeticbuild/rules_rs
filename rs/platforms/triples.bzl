@@ -28,9 +28,6 @@ def triple_to_rust_constraint_set(target_triple):
         # https://github.com/rust-lang/rust/blob/c935696dd07ca51e6fba2f6579919eea2a50863b/compiler/rustc_target/src/spec/base/windows_gnu.rs#L44
         if t.abi in ("gnu", "gnullvm"):
             constraints.append("@llvm//constraints/windows/crt:msvcrt")
-    elif t.system == "macos":
-        # Catalyst has the same CPU and OS. This is the default, so other macOS platforms still match.
-        constraints.append("@apple_support//constraints:device")
     elif t.system == "nto" and t.abi in ("qnx710", "qnx800"):
         constraints.append("@rules_rs//rs/platforms/constraints:" + t.abi)
 
