@@ -11,6 +11,19 @@ load("//rs:rust_library.bzl", "rust_library")
 load("//rs:rust_proc_macro.bzl", "rust_proc_macro")
 load(":select_utils.bzl", "platform_label")
 
+def _is_license_expression(value):
+    """Returns True when a Cargo license value is an SPDX expression, not one idstring."""
+    for marker in [" ", "(", ")", "/", "+"]:
+        if marker in value:
+            return True
+    return False
+
+def _normalize_cargo_license_expression(value):
+    """Rewrites the legacy Cargo `/` separator to the SPDX `OR` operator."""
+    if "/" not in value:
+        return value
+    return " OR ".join([part.strip() for part in value.split("/") if part.strip()])
+
 def rust_crate(
         name,
         crate_name,
@@ -52,11 +65,19 @@ def rust_crate(
         crate_visibility = ["//visibility:public"],
         build_script_compile_data = []):
     license_attributes = []
-    if license_expression or license_file:
+    expression = license_expression.strip()
+    if expression and _is_license_expression(expression):
+        license(
+            name = name + "_license",
+            expression = _normalize_cargo_license_expression(expression),
+            text = license_file,
+        )
+        license_attributes.append(":" + name + "_license")
+    elif expression or license_file:
         license_kind(
             name = name + "_license_kind",
-            identifier = license_expression or "NOASSERTION",
-            full_name = license_expression or "License specified in Cargo license-file",
+            identifier = expression or "NOASSERTION",
+            full_name = expression or "License specified in Cargo license-file",
         )
         license(
             name = name + "_license",
