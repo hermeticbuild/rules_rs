@@ -7,5 +7,6 @@ mod tests {
     #[test]
     fn dependency_is_linked() {
         assert_eq!(super::consume(), "dep");
+        assert_eq!(patch_consumer::dep_value(), "dep");
     }
 }

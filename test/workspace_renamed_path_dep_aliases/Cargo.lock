@@ -7,8 +7,16 @@ name = "consumer"
 version = "0.1.0"
 dependencies = [
  "dep-crate",
+ "patch-consumer",
 ]
 
 [[package]]
 name = "dep-crate"
 version = "0.1.0"
+
+[[package]]
+name = "patch-consumer"
+version = "0.1.0"
+dependencies = [
+ "dep-crate",
+]

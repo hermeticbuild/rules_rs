@@ -458,6 +458,12 @@ crate.annotation_select(
 )
 ```
 
+The generated target of a crate has the same names for its dependencies on every
+platform. If a crate uses different names for one dependency, only the last one works.
+Bazel also analyzes renamed dependencies on every platform. If you set
+`target_compatible_with` for a crate, it therefore also restricts generated crates
+that depend on it under another name, even if they do so on one platform only.
+
 </details>
 
 <details>

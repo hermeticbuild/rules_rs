@@ -1,3 +1,4 @@
 ignore_directories([
     "bazel-**/*",
+    "other_module",
 ])

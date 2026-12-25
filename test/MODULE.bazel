@@ -74,6 +74,13 @@ local_path_override(
     path = "..",
 )
 
+# A module other than the root module with its own Cargo workspace.
+bazel_dep(name = "other_module", version = "0.0.0")
+local_path_override(
+    module_name = "other_module",
+    path = "other_module",
+)
+
 rules_rust = use_extension("@rules_rs//rs:rules_rust.bzl", "rules_rust")
 use_repo(rules_rust, "rules_rust")
 
