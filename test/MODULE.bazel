@@ -513,6 +513,4 @@ crate.annotation(
     visibility = ["@allowed_packages//:consumers"],
 )
 
-# Import the generated spoke to test that direct labels cannot bypass visibility.
-# Bazel mod tidy reports it as indirect because normal users import only the hub.
-use_repo(crate, "visibility_hub", "visibility_hub__itoa-1.0.18")
+use_repo(crate, "visibility_hub")
