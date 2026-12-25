@@ -32,7 +32,7 @@ def start_github_download(mctx, state, package):
         path = _git_manifest_path(state.git_manifest_paths_by_url, url)
         fetch = struct(
             path = path,
-            download_token = mctx.download(url, path, allow_fail = True, block = False),
+            download_token = mctx.download(url, path, block = False),
             packages = [],
         )
         state.in_flight_git_crate_fetches_by_url[url] = fetch
@@ -62,7 +62,7 @@ def _ensure_cargo_toml_exists(cargo_toml_path, name):
     if not cargo_toml_path.exists:
         fail("""
 
-ERROR: Could not download root Cargo.toml for {name} from git repository, perhaps the repo root is not the Cargo workspace root?
+ERROR: Could not find the root Cargo.toml for {name} in its git repository, perhaps the repo root is not the Cargo workspace root?
 Please indicate the path to the workspace Cargo.toml (or the crate itself, if not part of a workspace) in MODULE.bazel, like so:
 
 crate.annotation(
@@ -88,11 +88,11 @@ def _find_path_dependency(dependencies, name):
 
     return None
 
-def _member_manifest(mctx, manifest, member, github, allow_fail = False):
+def _member_manifest(mctx, manifest, member, github):
     if github:
         url = github.base_url + "/" + member + "/Cargo.toml"
         path = _git_manifest_path(github.paths_by_url, url)
-        return struct(path = path, token = mctx.download(url, path, allow_fail = allow_fail, block = False))
+        return struct(path = path, token = mctx.download(url, path, block = False))
     return struct(path = manifest.dirname.get_child(member + "/Cargo.toml"), token = None)
 
 def read_member_manifest(mctx, member):
@@ -102,7 +102,7 @@ def read_member_manifest(mctx, member):
 
 def _workspace_members_by_name(mctx, manifest, github, cargo_toml):
     members = {
-        member: _member_manifest(mctx, manifest, member, github, allow_fail = True)
+        member: _member_manifest(mctx, manifest, member, github)
         for member in (cargo_toml.get("workspace") or {}).get("members", [])
         if "*" not in member and "{" not in member and "}" not in member
     }

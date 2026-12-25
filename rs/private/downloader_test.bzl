@@ -9,7 +9,7 @@ def _git_manifest_downloads_impl(ctx):
     files = {}
     outputs = []
 
-    def download(url, output, allow_fail, block):
+    def download(url, output, block):
         outputs.append(output)
 
         # Model a case-insensitive filesystem and distinct manifest contents.
