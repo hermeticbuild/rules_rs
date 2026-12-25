@@ -12,6 +12,7 @@ def _tag(**kwargs):
         rust_analyzer_version = "",
         extra_rustc_flags = {},
         extra_exec_rustc_flags = {},
+        target_settings = [],
         use_rust_redist = True,
     )
     attrs.update(kwargs)
@@ -27,7 +28,7 @@ def _root_override_impl(ctx):
     env = unittest.begin(ctx)
     root = _module(_tag(version = "1.85.0", edition = "2018"), is_root = True)
     deps = [
-        _module(_tag(version = "nightly/2026-01-01", extra_rustc_flags = {"*": ["-Zfoo"]}, use_rust_redist = False)),
+        _module(_tag(version = "nightly/2026-01-01", extra_rustc_flags = {"*": ["-Zfoo"]}, target_settings = ["//:gate"], use_rust_redist = False)),
         _module(_tag(version = "1.99.0", edition = "2024", rustfmt_version = "beta/2026-02-01")),
     ]
     for modules in [[root] + deps, deps + [root]]:
@@ -37,6 +38,7 @@ def _root_override_impl(ctx):
         asserts.equals(env, "1.85.0", config.rustfmt_version)
         asserts.equals(env, "1.85.0", config.rust_analyzer_version)
         asserts.equals(env, {}, config.extra_rustc_flags)
+        asserts.equals(env, [], config.target_settings)
         asserts.true(env, config.use_rust_redist)
     return unittest.end(env)
 
@@ -141,6 +143,7 @@ def toolchain_config_tests(name):
         ("analyzer", {"rust_analyzer_version": "nightly/2026-01-01"}, False, "incomparable rust_analyzer_version values"),
         ("flags", {"extra_rustc_flags": {"*": ["-Copt-level=1"]}}, False, "conflicting extra_rustc_flags"),
         ("exec_flags", {"extra_exec_rustc_flags": {"*": ["-Copt-level=1"]}}, False, "conflicting extra_exec_rustc_flags"),
+        ("target_settings", {"target_settings": ["//:gate"]}, False, "conflicting target_settings"),
     ]:
         target = name + "_" + suffix
         _conflicting_config(
