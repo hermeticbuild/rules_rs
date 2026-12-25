@@ -324,6 +324,15 @@ def _abi_from_env(env):
             return abi_piece
     return ""
 
+# rustc reports the ELF ABI of PowerPC64 targets although their triples do not
+# spell it. For example, see
+# https://github.com/rust-lang/rust/blob/1159e78c4/compiler/rustc_target/src/spec/targets/powerpc64_unknown_linux_musl.rs#L11
+# TODO: Add the other PowerPC64 targets, see
+# https://github.com/hermeticbuild/rules_rs/issues/454.
+_TARGET_ABIS = {
+    "powerpc64-unknown-linux-musl": "elfv2",
+}
+
 def _target_has_feature(ctx, feature):
     # x86_64 baseline implies SSE2.
     if feature == "sse2":
@@ -367,7 +376,7 @@ def triple_to_cfg_attrs(triple):
         "target_family": fam,
         "target_endian": endian,
         "target_pointer_width": width,
-        "target_abi": abi_part,
+        "target_abi": _TARGET_ABIS.get(triple, abi_part),
 
         # convenience booleans for bare predicates
         "true": True,

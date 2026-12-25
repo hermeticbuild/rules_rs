@@ -3,8 +3,8 @@
 load("@rules_rust//cargo:cargo_toolchain.bzl", "cargo_toolchain")
 load("@rules_rust//rust:rust_toolchain.bzl", "rust_toolchain")
 load("@rules_rust//rust/platform:triple.bzl", _parse_triple = "triple")
-load("@rust_toolchain_labels//:defs.bzl", "rust_toolchain_component_label")
-load("//rs/platforms:triples.bzl", "ALL_TARGET_TRIPLES", "SUPPORTED_EXEC_TRIPLES", "SUPPORTED_TIER_3_TRIPLES")
+load("@rust_toolchain_labels//:defs.bzl", "rust_stdlib_target_triples", "rust_toolchain_component_label")
+load("//rs/platforms:triples.bzl", "ALL_TARGET_TRIPLES", "RELEASE_DEPENDENT_TARGET_TRIPLES", "SUPPORTED_EXEC_TRIPLES", "SUPPORTED_TIER_3_TRIPLES")
 load("//rs/private:bpf_linker_repository.bzl", "bpf_linker_binary_name", "bpf_linker_repository_name")
 load("//rs/toolchains:toolchain_utils.bzl", "rust_channel", "sanitize_triple", "sanitize_version")
 
@@ -18,6 +18,33 @@ def _component(component, triple, default):
     component = component.get(triple) if type(component) == "dict" else component
     return component or rust_toolchain_component_label(default)
 
+def available_target_triples(version, target_triples, rust_std = None):
+    """Leaves out release-dependent triples without a known standard library.
+
+    Toolchain resolution can then use another toolchain for them. The default
+    standard libraries come from the toolchains extension that rules_rs uses,
+    also for a toolchain that another extension generates.
+
+    TODO(https://github.com/hermeticbuild/rules_rs/issues/451): Use the
+    components of the generating extension.
+
+    Args:
+        version: Rust version of the toolchains.
+        target_triples: Target triples to filter.
+        rust_std: Optional standard-library label or labels keyed by target triple.
+            A single label does not tell which triples it supports.
+
+    Returns:
+        The remaining target triples.
+    """
+    supplied = rust_std if type(rust_std) == "dict" else {}
+    published = [] if rust_std and not supplied else rust_stdlib_target_triples(version) or []
+    return [
+        triple
+        for triple in target_triples
+        if triple not in RELEASE_DEPENDENT_TARGET_TRIPLES or supplied.get(triple) or triple in published
+    ]
+
 def declare_rustc_toolchains(
         name,
         *,
@@ -25,7 +52,7 @@ def declare_rustc_toolchains(
         edition = "2021",
         rustc = None,
         exec_triples = SUPPORTED_EXEC_TRIPLES,
-        target_triples = ALL_TARGET_TRIPLES,
+        target_triples = None,
         extra_rustc_flags = {},
         extra_exec_rustc_flags = {},
         rust_doc = None,
@@ -49,8 +76,11 @@ def declare_rustc_toolchains(
       rustc: Optional compiler label or labels keyed by execution triple.
       exec_triples: Supported execution triples; defaults to compiler dictionary
         keys or all supported execution triples.
-      target_triples: Nonempty list of supported target triples; defaults to all
-        supported triples. Generated toolchains only match these target triples.
+      target_triples: Nonempty list of supported target triples. Generated
+        toolchains only match these target triples. Defaults to all supported
+        triples, except that powerpc64-unknown-linux-musl is included only
+        when the toolchains extension declares its standard library for this
+        version or a `rust_std` dictionary supplies it.
       extra_rustc_flags: Additional compiler flags keyed by target triple.
       extra_exec_rustc_flags: Additional compiler flags keyed by execution triple.
       rust_doc: Optional rustdoc label or labels keyed by execution triple.
@@ -64,6 +94,8 @@ def declare_rustc_toolchains(
       bpf_linker: Optional bpf-linker label or labels keyed by execution triple.
       rust_std: Optional standard-library label or labels keyed by target triple.
     """
+    if target_triples == None:
+        target_triples = available_target_triples(version, ALL_TARGET_TRIPLES, rust_std)
     if not target_triples:
         fail("target_triples must not be empty")
 
