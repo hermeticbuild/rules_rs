@@ -1,0 +1,13 @@
+load("@rules_rs//rs:rust_library.bzl", "rust_library")
+load("@workspace_renamed_path_dep_aliases//named-lib:data.bzl", "aliases", "all_crate_deps", "crate_data")
+
+package(default_visibility = ["//visibility:public"])
+
+rust_library(
+    name = "named-lib",
+    srcs = ["src/lib.rs"],
+    aliases = aliases(normal = True),
+    crate_name = crate_data()["crate_name"],
+    edition = "2024",
+    deps = all_crate_deps(normal = True),
+)

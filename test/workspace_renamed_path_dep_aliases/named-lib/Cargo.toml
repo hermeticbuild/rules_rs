@@ -1,0 +1,11 @@
+[package]
+name = "named-lib"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "custom_name"
+
+[dependencies]
+# The workspace replaces this registry crate with a member.
+patched-dep = { package = "dep-crate", version = "0.1" }

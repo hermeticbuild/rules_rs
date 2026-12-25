@@ -1,0 +1,95 @@
+load("@bazel_lib//lib:transitions.bzl", "platform_transition_filegroup")
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@execution_platform_features//app:data.bzl", app_aliases = "aliases", app_crate_deps = "all_crate_deps", app_data = "crate_data")
+load("@execution_platform_features//codegen:data.bzl", codegen_data = "crate_data")
+load("@execution_platform_features//derive:data.bzl", derive_data = "crate_data")
+load("@execution_platform_features//engine:data.bzl", engine_crate_deps = "all_crate_deps", engine_data = "crate_data")
+load("@execution_platform_features//linkage:data.bzl", linkage_data = "crate_data")
+load("@rules_rs//rs:cargo_build_script.bzl", "cargo_build_script")
+load("@rules_rs//rs:rust_library.bzl", "rust_library")
+load("@rules_rs//rs:rust_proc_macro.bzl", "rust_proc_macro")
+
+# The crates check that they have the features that they need on the platform where they run.
+
+_FEATURES = {
+    name: data()["crate_features"] + select(data()["crate_features_by_platform"] | {"//conditions:default": []})
+    for name, data in {
+        "app": app_data,
+        "codegen": codegen_data,
+        "derive": derive_data,
+        "engine": engine_data,
+        "linkage": linkage_data,
+    }.items()
+}
+
+rust_library(
+    name = "codegen",
+    srcs = ["codegen/src/lib.rs"],
+    crate_features = _FEATURES["codegen"],
+    edition = "2021",
+)
+
+# Its features conflict. Each is requested by a build dependency for other platforms.
+rust_library(
+    name = "linkage",
+    srcs = ["linkage/src/lib.rs"],
+    crate_features = _FEATURES["linkage"],
+    edition = "2021",
+)
+
+rust_proc_macro(
+    name = "derive",
+    srcs = ["derive/src/lib.rs"],
+    crate_features = _FEATURES["derive"],
+    edition = "2021",
+)
+
+# Only Windows needs this crate, but its build script runs on the execution platform.
+cargo_build_script(
+    name = "engine_build",
+    srcs = ["engine/build.rs"],
+    crate_features = _FEATURES["engine"],
+    edition = "2021",
+    deps = engine_crate_deps(build = True),
+)
+
+rust_library(
+    name = "engine",
+    srcs = ["engine/src/lib.rs"],
+    crate_features = _FEATURES["engine"],
+    edition = "2021",
+    deps = [":engine_build"],
+)
+
+cargo_build_script(
+    name = "app_build",
+    srcs = ["app/build.rs"],
+    aliases = app_aliases(build = True),
+    crate_features = _FEATURES["app"],
+    edition = "2021",
+    deps = app_crate_deps(build = True),
+)
+
+rust_library(
+    name = "app",
+    srcs = ["app/src/lib.rs"],
+    aliases = app_aliases(normal = True),
+    crate_features = _FEATURES["app"],
+    edition = "2021",
+    deps = app_crate_deps(normal = True) + [":app_build"],
+)
+
+platform_transition_filegroup(
+    name = "app_for_windows",
+    srcs = [":app"],
+    target_platform = "@rules_rs//rs/platforms:x86_64-pc-windows-gnullvm",
+)
+
+build_test(
+    name = "build_test",
+    targets = [
+        ":app",
+        ":app_for_windows",
+        ":derive",
+    ],
+)

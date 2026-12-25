@@ -1,0 +1,49 @@
+load("@bazel_lib//lib:transitions.bzl", "platform_transition_filegroup")
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@feature_matrix//:variants.bzl", "FEATURE_VARIANTS")
+load("@rules_rust//rust:rust_clippy_test.bzl", "rust_clippy_test")
+load(":matrix_targets.bzl", "ROOTS_PACKAGES", "matrix_targets")
+
+_APP_FEATURES = {
+    (): [],
+    ("default",): [
+        "default",
+        "optional",
+    ],
+    ("default", "optional"): [
+        "default",
+        "optional",
+    ],
+    ("optional",): ["optional"],
+}
+
+[
+    matrix_targets(
+        name = FEATURE_VARIANTS[selected].name,
+        app_features = app_features,
+        packages = FEATURE_VARIANTS[selected].packages,
+    )
+    for selected, app_features in _APP_FEATURES.items()
+]
+
+matrix_targets(
+    name = "feature_matrix_roots",
+    app_features = ["optional"],
+    packages = ROOTS_PACKAGES,
+)
+
+rust_clippy_test(
+    name = "matrix_clippy_test",
+    targets = [":app_" + variant.name for variant in FEATURE_VARIANTS.values()] + [":app_feature_matrix_roots"],
+)
+
+platform_transition_filegroup(
+    name = "apps_for_windows",
+    srcs = [":app_" + variant.name for variant in FEATURE_VARIANTS.values()],
+    target_platform = "@rules_rs//rs/platforms:x86_64-pc-windows-gnullvm",
+)
+
+build_test(
+    name = "windows_build_test",
+    targets = [":apps_for_windows"],
+)

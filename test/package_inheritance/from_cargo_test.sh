@@ -34,6 +34,7 @@ path = "inheritance_test.rs"
 alpha = { git = "$source_url" }
 bravo = { git = "$source_url" }
 missing-license = { git = "$source_url" }
+root-member = { git = "$source_url" }
 TOML
 CARGO_HOME="$PWD/cargo-home" "$cargo" generate-lockfile
 
@@ -54,6 +55,7 @@ crate.from_cargo(
 crate.annotation(crate = "alpha", workspace_cargo_toml = "alpha/Cargo.toml")
 crate.annotation(crate = "bravo", workspace_cargo_toml = "bravo/Cargo.toml")
 crate.annotation(crate = "missing-license", workspace_cargo_toml = "alpha/Cargo.toml")
+crate.annotation(crate = "root-member", workspace_cargo_toml = "root-member/Cargo.toml")
 use_repo(crate, "crates")
 MODULE
 cat > BUILD.bazel <<'BUILD'
@@ -83,10 +85,14 @@ license_test(
 )
 BUILD
 
+run_bazel() {
+    local command=$1
+    shift
+    bazel --batch --ignore_all_rc_files --output_base="$PWD/../output" "$command" \
+        --override_module="rules_rs=$rules_rs" --experimental_isolated_extension_usages "$@"
+}
 bazel_test() {
-    bazel --batch --ignore_all_rc_files --output_base="$PWD/../output" test \
-        --override_module="rules_rs=$rules_rs" --experimental_isolated_extension_usages \
-        --test_output=errors "$@"
+    run_bazel test --test_output=errors "$@"
 }
 bazel_test //:inheritance_test //:inherited_license_metadata_test
 
@@ -98,3 +104,11 @@ if ! grep -E 'missing input file.*__rules_rs_cargo_license[.]txt' missing-licens
     cat missing-license.log >&2
     exit 1
 fi
+
+# The metadata in MODULE.bazel.lock is relative to the previous manifest. Without the
+# manifest in the key, as in older versions, it is ambiguous and must not be used.
+sed -i.bak -e '/"missing-license"/s,alpha/Cargo.toml,alpha/missing-license/Cargo.toml,' \
+    -e '/"root-member"/d' MODULE.bazel
+sed -i.bak 's,_\[\\"root-member/Cargo.toml\\"\,\\"\\"\],,' MODULE.bazel.lock
+grep -q '_root-member":' MODULE.bazel.lock
+run_bazel build --nobuild @crates//missing-license @crates//root-member

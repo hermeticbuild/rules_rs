@@ -74,6 +74,13 @@ local_path_override(
     path = "..",
 )
 
+# A module that uses rules_rs under another name.
+bazel_dep(name = "renamed_rules_rs", version = "0.0.0")
+local_path_override(
+    module_name = "renamed_rules_rs",
+    path = "renamed_rules_rs",
+)
+
 rules_rust = use_extension("@rules_rs//rs:rules_rust.bzl", "rules_rust")
 use_repo(rules_rust, "rules_rust")
 
@@ -186,6 +193,84 @@ TESTS = [
     ]
 ]
 
+# One hub for each subset of the features, and one with a fixed selection.
+[
+    crate.from_cargo(
+        name = name,
+        cargo_lock = "//feature_matrix:Cargo.lock",
+        cargo_toml = "//feature_matrix:Cargo.toml",
+        feature_powerset = feature_powerset,
+        generate_lint_config = True,
+        incompatible_no_root_alias_targets = True,
+        incompatible_no_root_crate_data = True,
+        platform_triples = [
+            "aarch64-unknown-linux-gnu",
+            "aarch64-apple-darwin",
+            "aarch64-pc-windows-gnullvm",
+            "x86_64-unknown-linux-gnu",
+            "x86_64-apple-darwin",
+            "x86_64-pc-windows-gnullvm",
+        ],
+        root_features = root_features,
+        workspace_member_labels = {"matrix-helper": "//feature_matrix:helper_{variant}"},
+    )
+    for name, feature_powerset, root_features in [
+        (
+            "feature_matrix",
+            {"matrix-app": [
+                "optional",
+                "default",
+            ]},
+            {},
+        ),
+        (
+            "feature_matrix_roots",
+            {},
+            {"matrix-app": ["optional"]},
+        ),
+    ]
+]
+
+crate.annotation(
+    crate = "windows_x86_64_gnullvm",
+    repositories = ["feature_matrix"],
+    visibility = ["//feature_matrix:__pkg__"],
+)
+use_repo(crate, "feature_matrix", "feature_matrix_roots")
+
+crate.from_cargo(
+    name = "execution_platform_features",
+    cargo_lock = "//execution_platform_features:Cargo.lock",
+    cargo_toml = "//execution_platform_features:Cargo.toml",
+    incompatible_no_root_alias_targets = True,
+    incompatible_no_root_crate_data = True,
+    platform_triples = [
+        "aarch64-unknown-linux-gnu",
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-gnullvm",
+        "x86_64-unknown-linux-gnu",
+        "x86_64-apple-darwin",
+        "x86_64-pc-windows-gnullvm",
+    ],
+    root_features = {"app": ["default"]},
+    workspace_member_labels = {
+        "codegen": "//execution_platform_features:codegen",
+        "derive": "//execution_platform_features:derive",
+        "engine": "//execution_platform_features:engine",
+        "linkage": "//execution_platform_features:linkage",
+    },
+)
+crate.annotation_select(
+    crate = "derive",
+    crate_features = ["native-windows"],
+    repositories = ["execution_platform_features"],
+    triples = [
+        "aarch64-pc-windows-gnullvm",
+        "x86_64-pc-windows-gnullvm",
+    ],
+)
+use_repo(crate, "execution_platform_features")
+
 source_repository = use_repo_rule("//external_path_dependency:source_repository.bzl", "source_repository")
 
 source_repository(name = "external_workspace")
@@ -206,6 +291,64 @@ crate.from_cargo(
     ],
 )
 use_repo(crate, "external_path_dependency")
+
+# The legacy platforms have one label for GNU and musl, and one for MSVC and gnullvm.
+crate.from_cargo(
+    name = "legacy_platforms",
+    cargo_lock = "@external_workspace//:Cargo.lock",
+    cargo_toml = "@external_workspace//:Cargo.toml",
+    incompatible_no_root_alias_targets = True,
+    incompatible_no_root_crate_data = True,
+    platform_triples = [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-unknown-linux-musl",
+        "x86_64-pc-windows-gnullvm",
+        "x86_64-pc-windows-msvc",
+    ],
+    use_legacy_rules_rust_platforms = True,
+)
+crate.annotation_select(
+    build_script_env = {"LIBC": "any"},
+    crate = "runtime",
+    repositories = ["legacy_platforms"],
+    triples = [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-unknown-linux-musl",
+    ],
+)
+use_repo(crate, "legacy_platforms")
+
+# Flags must keep their order, even if several lists have the same one.
+crate.annotation(
+    crate = "runtime",
+    repositories = [
+        "external_path_dependency",
+        "legacy_platforms",
+    ],
+    rustc_flags = [
+        "-C",
+        "opt-level=2",
+    ],
+)
+
+[
+    crate.annotation_select(
+        crate = "runtime",
+        repositories = [
+            "external_path_dependency",
+            "legacy_platforms",
+        ],
+        rustc_flags = [
+            "-C",
+            flag,
+        ],
+        triples = [triple],
+    )
+    for triple, flag in [
+        ("x86_64-unknown-linux-gnu", "force-frame-pointers=yes"),
+        ("x86_64-pc-windows-gnullvm", "force-unwind-tables=yes"),
+    ]
+]
 
 # Workspace member whose Cargo.toml lives at the bazel workspace root.
 crate.from_cargo(

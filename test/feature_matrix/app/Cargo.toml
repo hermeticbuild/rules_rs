@@ -1,0 +1,22 @@
+[package]
+name = "matrix-app"
+version = "0.1.0"
+edition = "2024"
+
+[target.'cfg(unix)'.dependencies]
+cfg-if = { version = "1.0.4", optional = true }
+matrix-helper = { path = "../helper", optional = true, default-features = false }
+
+# Each hub has its own target for the import library of this crate.
+[target.'cfg(windows)'.dependencies]
+windows_x86_64_gnullvm = "0.52.6"
+
+[dev-dependencies]
+itoa = "1.0.18"
+
+[features]
+default = ["optional"]
+optional = ["dep:cfg-if", "matrix-helper/forwarded"]
+
+[lints]
+workspace = true

@@ -20,7 +20,7 @@ load(
     _normalize_path = "normalize_path",
 )
 load("//rs/private:crate_repository.bzl", "crate_repository", "local_crate_repository")
-load("//rs/private:downloader.bzl", "download_metadata_for_git_crates", "new_downloader_state", "parse_git_url", "start_crate_downloads", "start_github_download", _read_member_manifest = "read_member_manifest")
+load("//rs/private:downloader.bzl", "download_metadata_for_git_crates", "git_fact_key", "new_downloader_state", "parse_git_url", "start_crate_downloads", "start_github_download", _read_member_manifest = "read_member_manifest")
 load("//rs/private:git_cargo_workspace_repository.bzl", "git_cargo_workspace_repository")
 load("//rs/private:git_crate_metadata_repository.bzl", "git_crate_metadata_repository")
 load("//rs/private:lint_flags.bzl", "cargo_toml_lint_flags", "workspace_cargo_toml_lint_flags")
@@ -28,6 +28,9 @@ load("//rs/private:registry_config_repository.bzl", "registry_config_repository"
 load("//rs/private:registry_utils.bzl", "CRATES_IO_REGISTRY", "registry_config_repo_name", "resolve_registry_source")
 load("//rs/private:repository_utils.bzl", "render_select", "spoke_repo_name")
 load("//rs/private:visibility.bzl", "visibility_with_internal_access")
+
+# Each feature doubles the number of hubs, so this allows 64.
+_MAX_POWERSET_FEATURES = 6
 
 def _git_repo_remote_name(remote):
     scheme_separator = remote.find("://")
@@ -117,7 +120,7 @@ def _git_crate_package_path(annotation, strip_prefix):
 def _target_label(repo_name, package_path, target):
     return "@%s//%s:%s" % (repo_name, package_path, target)
 
-def _add_git_crate(git_repos, hub, package, remote, commit):
+def _add_git_crate(git_repos, hub, hub_name, package, remote, commit):
     repo_name = package["target_repo_name"]
     annotation = package["annotation"]
     git_repo = git_repos.get(repo_name)
@@ -132,7 +135,7 @@ def _add_git_crate(git_repos, hub, package, remote, commit):
             "archive_url": archive_url,
             "build_annotations": {},
             "commit": commit,
-            "hub_name": hub.cfg.name,
+            "hub_name": hub_name,
             "patch_args": [],
             "patch_tool": "",
             "patches": set(),
@@ -221,16 +224,51 @@ def _watch_files(mctx, files):
         for file in files:
             mctx.watch(file)
 
-def _generate_hub_and_spokes(mctx, hub, platforms, cargo_path, suggested_annotation_snippet_paths, git_repos, facts):
-    cfg = hub.cfg
-    hub_name = cfg.name
-    platform_triples = platforms.bits.keys()
-    use_legacy_rules_rust_platforms = cfg.use_legacy_rules_rust_platforms
-    mctx.report_progress("Reading workspace metadata")
+def _feature_variants(cfg):
+    """Returns the hubs to generate for a from_cargo tag, each with its name and root features."""
+    if cfg.use_legacy_rules_rust_platforms and (cfg.root_features or cfg.feature_powerset):
+        # Each platform has its own features, but the legacy platforms have one label for GNU and musl, for example.
+        fail("root_features and feature_powerset of the hub `%s` cannot be combined with use_legacy_rules_rust_platforms" % cfg.name)
+
+    if not cfg.feature_powerset:
+        if cfg.workspace_member_labels and not cfg.root_features:
+            fail("workspace_member_labels of the hub `%s` needs root_features or feature_powerset" % cfg.name)
+        return [struct(name = cfg.name, root_features = cfg.root_features or None)]
+
+    if cfg.root_features or len(cfg.feature_powerset) != 1:
+        fail("feature_powerset of the hub `%s` supports one workspace member and cannot be combined with root_features" % cfg.name)
+
+    package, features = cfg.feature_powerset.items()[0]
+    if len(set(features)) != len(features):
+        fail("feature_powerset[%r] of the hub `%s` has duplicate features" % (package, cfg.name))
+    if len(features) > _MAX_POWERSET_FEATURES:
+        fail("feature_powerset[%r] of the hub `%s` has more than %d features" % (package, cfg.name, _MAX_POWERSET_FEATURES))
+
+    combinations = [[]]
+    for feature in sorted(features):
+        combinations += [combination + [feature] for combination in combinations]
+    return [
+        struct(
+            name = "%s__%d" % (cfg.name, index) if index else cfg.name,
+            root_features = {package: combination},
+        )
+        for index, combination in enumerate(combinations)
+    ]
+
+def _workspace_member_labels(cfg, variant):
+    labels = {}
+    for member, template in cfg.workspace_member_labels.items():
+        if not template.startswith("//"):
+            fail("workspace_member_labels[%r] of the hub `%s` must start with //" % (member, cfg.name))
+        labels[member] = "@@" + cfg.cargo_toml.repo_name + template.replace("{variant}", variant.name)
+    return labels
+
+def _read_workspace(mctx, hub, cargo_path):
+    """Reads the inputs that all variants of a hub share."""
 
     # Keep metadata paths under external/<repo> so mctx.watch can track files
     # even when the repository is symlinked into the repository contents cache.
-    manifest = mctx.path(cfg.cargo_toml)
+    manifest = mctx.path(hub.cfg.cargo_toml)
     result = mctx.execute(
         [cargo_path, "metadata", "--manifest-path", manifest, "--no-deps", "--locked", "--format-version=1", "--quiet"] +
         (["--config", str(mctx.path(hub.cargo_config))] if hub.cargo_config else []),
@@ -238,11 +276,32 @@ def _generate_hub_and_spokes(mctx, hub, platforms, cargo_path, suggested_annotat
     )
     if result.return_code != 0:
         fail(result.stdout + "\n" + result.stderr)
-    cargo_metadata = json.decode(result.stdout)
+    return struct(
+        # The resolver changes the metadata in place, so each variant decodes its own copy.
+        cargo_metadata_json = result.stdout,
+        cargo_toml_json = toml.decode_file(mctx, hub.cfg.cargo_toml),
+        manifests = {},
+    )
+
+def _decode_manifest(mctx, workspace, path):
+    if path not in workspace.manifests:
+        workspace.manifests[path] = toml.decode_file(mctx, path)
+    return workspace.manifests[path]
+
+def _generate_hub_and_spokes(mctx, hub, variant, workspace, platforms, suggested_annotation_snippet_paths, git_repos, facts):
+    cfg = hub.cfg
+    hub_name = variant.name
+    scoped = variant.root_features != None
+    workspace_member_labels = _workspace_member_labels(cfg, variant)
+    platform_triples = platforms.bits.keys()
+    use_legacy_rules_rust_platforms = cfg.use_legacy_rules_rust_platforms
+    mctx.report_progress("Reading workspace metadata")
+
+    cargo_metadata = json.decode(workspace.cargo_metadata_json)
 
     existing_facts = getattr(mctx, "facts", {}) or {}
 
-    workspace_cargo_toml_json = toml.decode_file(mctx, cfg.cargo_toml)
+    workspace_cargo_toml_json = workspace.cargo_toml_json
     split_packages = split_lockfile_packages(
         hub_name,
         cargo_metadata,
@@ -266,10 +325,10 @@ def _generate_hub_and_spokes(mctx, hub, platforms, cargo_path, suggested_annotat
         version = package["version"]
         git_source = package.get("git_source")
         if package["source"].startswith("path+"):
-            fact = cargo_toml_fact(toml.decode_file(mctx, package["manifest_path"]))
+            fact = cargo_toml_fact(_decode_manifest(mctx, workspace, package["manifest_path"]))
         else:
             key = package["fact_key"]
-            encoded_fact = existing_facts.get(key)
+            encoded_fact = facts.get(key) or existing_facts.get(key)
             if encoded_fact != None:
                 facts[key] = encoded_fact
                 fact = json.decode(encoded_fact)
@@ -305,6 +364,8 @@ def _generate_hub_and_spokes(mctx, hub, platforms, cargo_path, suggested_annotat
         validate_lockfile = cfg.validate_lockfile,
         debug = cfg.debug,
         dep_label_prefix = "@%s//" % hub_name,
+        root_features = variant.root_features,
+        workspace_member_labels = workspace_member_labels,
     )
 
     mctx.report_progress("Initializing spokes")
@@ -318,10 +379,11 @@ def _generate_hub_and_spokes(mctx, hub, platforms, cargo_path, suggested_annotat
 
         feature_resolutions = resolved_facts.feature_resolutions_by_fq_crate[_fq_crate(crate_name, version)]
 
-        annotation = package["annotation"]
+        annotation = annotation_for(hub.annotations, crate_name, version, hub_name)
+        package["annotation"] = annotation
         package["visibility"] = visibility_with_internal_access(annotation.visibility, internal_packages)
         suggested_annotation = None
-        if annotation.gen_build_script == "auto":
+        if annotation.gen_build_script == "auto" and hub_name == cfg.name:
             snippet_path = suggested_annotation_snippet_paths.get(crate_name)
             if snippet_path:
                 suggested_annotation = mctx.read(snippet_path).strip()
@@ -393,7 +455,7 @@ crate.annotation(
             remote, commit = package["git_source"]
 
             package["target_package_path"] = _git_crate_package_path(annotation, package["strip_prefix"])
-            _add_git_crate(git_repos, hub, package, remote, commit)
+            _add_git_crate(git_repos, hub, hub_name, package, remote, commit)
 
             git_crate_metadata_repository(
                 name = spoke_repo_name(hub_name, crate_name, version),
@@ -423,7 +485,7 @@ crate.annotation(
                 name = repo_name,
                 crate_name = crate_name,
                 version = version,
-                registry_config = "@%s//:dl" % registry_config_repo_name(hub_name, source),
+                registry_config = "@%s//:dl" % registry_config_repo_name(cfg.name, source),
                 sbom_extra_qualifiers = qualifiers,
                 checksum = checksum,
                 # The repository will need to recompute these, but this lets us avoid serializing them.
@@ -456,7 +518,7 @@ crate.annotation(
         if manifest_path == workspace_manifest_path:
             cargo_toml_json = workspace_cargo_toml_json
         else:
-            cargo_toml_json = toml.decode_file(mctx, package["manifest_path"])
+            cargo_toml_json = _decode_manifest(mctx, workspace, package["manifest_path"])
         lints = cargo_toml_json.get("lints", {})
         package_dir = _manifest_package_dir(manifest_path, repo_root)
         bazel_package = paths.join(workspace_package, package_dir) if package_dir else workspace_package
@@ -517,7 +579,20 @@ crate.annotation(
                         crate_visibility,
                     ))
 
+    unlabeled_members = []
     for package in cargo_metadata["packages"]:
+        if scoped:
+            # A target outside the hub is only right if it uses the features of this hub.
+            if package["name"] in workspace_member_labels:
+                aliases.append((
+                    _fq_crate(package["name"], package["version"]),
+                    workspace_member_labels[package["name"]],
+                    ["//visibility:public"],
+                ))
+            else:
+                unlabeled_members.append(package)
+            continue
+
         package_dir = _manifest_package_dir(package["manifest_path"], repo_root)
         bazel_package = paths.join(workspace_package, package_dir).removesuffix("/")
         if not bazel_package:
@@ -528,7 +603,7 @@ crate.annotation(
             continue
         aliases.append((
             _fq_crate(package["name"], package["version"]),
-            "@@//" + bazel_package,
+            "@@%s//%s" % (cfg.cargo_toml.repo_name, bazel_package),
             ["//visibility:public"],
         ))
 
@@ -541,9 +616,17 @@ crate.annotation(
         [package["name"] for package in cargo_metadata["packages"]],
         legacy_root_targets,
     ):
-        aliases.append((rename, "//" + fq, package_by_fq[fq]["visibility"]))
+        # `[patch]` can replace a registry crate with a workspace member, which has no name-only alias.
+        if fq in package_by_fq:
+            aliases.append((rename, "//" + fq, package_by_fq[fq]["visibility"]))
 
-    files = {}
+    files = {
+        _fq_crate(package["name"], package["version"]) + "/BUILD.bazel": """load("@rules_rs//rs/private:unlabeled_member.bzl", "unlabeled_member")
+
+unlabeled_member(name = %r, member = %r)
+""" % (_fq_crate(package["name"], package["version"]), package["name"])
+        for package in unlabeled_members
+    }
     hub_contents = []
     for name, actual, visibility in aliases:
         build_file = name + "/BUILD.bazel"
@@ -598,27 +681,55 @@ filegroup(
         use_legacy_rules_rust_platforms = use_legacy_rules_rust_platforms,
         lint_configs = lint_configs,
     )
-    _write_package_data(files, dep_data, sorted(resolved_platforms), hub_name)
-    if not cfg.incompatible_no_root_crate_data:
+    _write_package_data(files, dep_data, sorted(resolved_platforms), hub_name, scoped)
+    if not cfg.incompatible_no_root_crate_data and not scoped:
         files["data.bzl"] = render_dep_data(dep_data)
         files["defs.bzl"] = _render_root_defs(resolved_platforms, hub_name)
 
+    if cfg.feature_powerset and hub_name == cfg.name:
+        files["variants.bzl"] = _render_feature_variants(
+            _feature_variants(cfg),
+            sorted([data["package_name"] for data in dep_data.values()]),
+        )
+
     _hub_repo(name = hub_name, contents = files)
+
+def _render_feature_variants(variants, members):
+    loads = []
+    entries = []
+    for variant_index, variant in enumerate(variants):
+        packages = []
+        for member_index, member in enumerate(members):
+            symbols = {
+                symbol: "_%s_%d_%d" % (symbol, variant_index, member_index)
+                for symbol in ["aliases", "all_crate_deps", "crate_data"]
+            }
+            loads.append("load(%r, %s)" % (
+                "@%s//%s:data.bzl" % (variant.name, member),
+                ", ".join(["%s = %r" % (local, symbol) for symbol, local in symbols.items()]),
+            ))
+            packages.append("%r: struct(%s)" % (member, ", ".join(["%s = %s" % item for item in symbols.items()])))
+        entries.append("    %r: struct(name = %r, packages = {%s})," % (
+            tuple(variant.root_features.values()[0]),
+            variant.name,
+            ", ".join(packages),
+        ))
+    return "\n".join(loads + ["", "FEATURE_VARIANTS = {"] + entries + ["}", ""])
 
 def _render_root_defs(resolved_platforms, hub_name):
     return """load(":data.bzl", "DEP_DATA")
-load("@rules_rs//rs/private:all_crate_deps.bzl", _all_crate_deps = "all_crate_deps")
+load("@rules_rs//rs/private:all_crate_deps.bzl", _all_crate_deps = "all_crate_deps", _crate_aliases = "crate_aliases")
 
 _PLATFORMS = [
     {platforms}
 ]
 
-def aliases(package_name = None):
+def aliases(package_name = None, normal = False, normal_dev = False, build = False):
     dep_data = DEP_DATA.get(package_name or native.package_name())
     if not dep_data:
         return {{}}
 
-    return dep_data["aliases"]
+    return _crate_aliases(dep_data, _PLATFORMS, normal = normal, normal_dev = normal_dev, build = build)
 
 def crate_name(package_name = None):
     dep_data = DEP_DATA.get(package_name or native.package_name())
@@ -665,20 +776,24 @@ def all_crate_deps(
         this_repo = repr("@" + hub_name + "//"),
     )
 
-def _write_package_data(files, dep_data, platforms, hub_name):
+def _write_package_data(files, dep_data, platforms, hub_name, scoped):
     files["packages.bzl"] = "PACKAGES = %s\n" % repr({package: dep_data[package]["package_name"] for package in sorted(dep_data)})
     for data in dep_data.values():
+        # Keep empty branches so platform-only deps stay conditional.
+        data = data | {"platforms": platforms}
         name = data["package_name"]
         files.setdefault(name + "/BUILD.bazel", "")
-        files[name + "/data.bzl"] = """load("@rules_rs//rs/private:all_crate_deps.bzl", _all_crate_deps = "all_crate_deps")
+        files[name + "/data.bzl"] = """load("@rules_rs//rs/private:all_crate_deps.bzl", _all_crate_deps = "all_crate_deps", _crate_aliases = "crate_aliases")
+
+_THIS_REPO = {this_repo}
 
 _CRATE_DATA = {crate_data}
 
 def crate_data():
     return _CRATE_DATA
 
-def aliases():
-    return _CRATE_DATA["aliases"]
+def aliases(normal = False, normal_dev = False, build = False):
+    return _crate_aliases(_CRATE_DATA, _CRATE_DATA["platforms"], normal = normal, normal_dev = normal_dev, build = build)
 
 def all_crate_deps(
         normal = False,
@@ -691,12 +806,12 @@ def all_crate_deps(
         normal = normal,
         normal_dev = normal_dev,
         build = build,
-        filter_prefix = {this_repo} if cargo_only else None,
+        filter_prefix = _THIS_REPO if cargo_only else None,
     )
 """.format(
-            # Keep empty branches so platform-only deps stay conditional.
-            crate_data = repr(data | {"platforms": platforms}),
-            this_repo = repr("@" + hub_name + "//"),
+            # The hubs of a powerset are not in use_repo, so only canonical labels work there.
+            crate_data = repr(data).replace('"@%s//' % hub_name, '_THIS_REPO + "'),
+            this_repo = '"@@" + Label("//:BUILD.bazel").repo_name + "//"' if scoped else repr("@" + hub_name + "//"),
         )
 
 _ALLOW_GIT_ENV = "RULES_RS_ALLOW_GIT"
@@ -781,7 +896,7 @@ def _crate_impl(mctx):
                             source,
                         ))
                     package["git_source"] = parse_git_url(source)
-                    key = source + "_" + package["name"]
+                    key = git_fact_key(source, package)
                 elif source.startswith("path+"):
                     continue
                 else:
@@ -819,7 +934,11 @@ def _crate_impl(mctx):
               ", ".join(sorted(legacy_hubs)) + ".\n" +
               "Each @hub//name alias has its own BUILD file, so Bazel can reuse analysis for targets that depend only on unchanged aliases.")
 
-    root_data_hubs = [hub.cfg.name for hub in hubs if not hub.cfg.incompatible_no_root_crate_data]
+    root_data_hubs = [
+        hub.cfg.name
+        for hub in hubs
+        if not (hub.cfg.incompatible_no_root_crate_data or hub.cfg.root_features or hub.cfg.feature_powerset)
+    ]
     if root_data_hubs:
         print("WARNING: Hub-wide @hub//:data.bzl and @hub//:defs.bzl will be removed after March 1, 2027. " +
               "Load @hub//<cargo-package-name>:data.bzl and set incompatible_no_root_crate_data = True in crate.from_cargo for " +
@@ -845,15 +964,18 @@ def _crate_impl(mctx):
         triples = tuple(hub.cfg.platform_triples)
         if triples not in platforms_by_triples:
             platforms_by_triples[triples] = cargo_platforms(triples)
-        _generate_hub_and_spokes(
-            mctx,
-            hub,
-            platforms_by_triples[triples],
-            cargo_path = cargo_path,
-            suggested_annotation_snippet_paths = suggested_annotation_snippet_paths,
-            git_repos = git_repos,
-            facts = facts,
-        )
+        workspace = _read_workspace(mctx, hub, cargo_path)
+        for variant in _feature_variants(hub.cfg):
+            _generate_hub_and_spokes(
+                mctx,
+                hub,
+                variant,
+                workspace,
+                platforms_by_triples[triples],
+                suggested_annotation_snippet_paths = suggested_annotation_snippet_paths,
+                git_repos = git_repos,
+                facts = facts,
+            )
 
     archive_downloads = {}
     for git_repo in git_repos.values():
@@ -964,6 +1086,15 @@ _from_cargo = tag_class(
         "use_legacy_rules_rust_platforms": attr.bool(
             doc = "If true, use the legacy rules_rust platforms. If false, use rules_rs platforms.",
             default = False,
+        ),
+        "root_features": attr.string_list_dict(
+            doc = "Resolve only what the given workspace members need with exactly the given features. List `default` to enable the default features. The `deps` of a crate.annotation are not followed, so use a separate hub without root_features if a patch needs them. Cannot be combined with use_legacy_rules_rust_platforms.",
+        ),
+        "feature_powerset": attr.string_list_dict(
+            doc = "Generate one hub for each subset of up to %d features of one workspace member. `FEATURE_VARIANTS` in variants.bzl of this hub maps each sorted tuple of features to its hub. Cannot be combined with use_legacy_rules_rust_platforms." % _MAX_POWERSET_FEATURES,
+        ),
+        "workspace_member_labels": attr.string_dict(
+            doc = "The targets to use for dependencies on workspace members, with root_features or feature_powerset. Labels start with // and refer to the repository of cargo_toml. `{variant}` expands to the name of the hub. A target that depends on a member without a label fails.",
         ),
         "validate_lockfile": attr.bool(
             doc = "If true, fail if Cargo.lock versions don't satisfy Cargo.toml requirements.",
