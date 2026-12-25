@@ -1,0 +1,13 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+sh_test(
+    name = "examples_glob_test",
+    size = "medium",
+    srcs = ["examples_glob_test.sh"],
+    data = ["@rules_rs//rs:extensions"],
+    env_inherit = [
+        "PATH",
+        "USE_BAZEL_VERSION",
+    ],
+    local = True,
+)
