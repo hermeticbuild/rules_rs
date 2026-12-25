@@ -146,9 +146,9 @@ rust_library(
         "@rules_rust//rust/private:rust_analyzer_detect_sysroot",
     ],
     edition = "2018",
-    rustc_env_files = [
-        ":toolchain_info_env",
-    ],
+    rustc_env = {
+        "RUST_ANALYZER_TOOLCHAIN_JSON": "$(execpath @rules_rust//rust/private:rust_analyzer_detect_sysroot)",
+    },
     deps = [
         "@rrra//anyhow",
         "@rrra//camino",
