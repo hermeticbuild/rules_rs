@@ -36,6 +36,14 @@ def _selection_test_impl(ctx):
         libdir = sysroot.anchor.dirname + "/lib/rustlib/" + ctx.attr.expected_triple + "/lib"
         asserts.true(env, any([f.dirname == libdir and f.basename.startswith("libcore-") for f in sysroot.rust_std.to_list()]))
     asserts.equals(env, ctx.attr.expected_exec_triple, toolchain.exec_triple.str)
+
+    if ctx.attr.coverage:
+        # Coverage tools come from the llvm-tools that shipped with this rustc, not @llvm.
+        llvm_tools_repo = "llvm_tools_{}_{}_1_92_0".format(toolchain.exec_triple.system, toolchain.exec_triple.arch)
+        for tool in [toolchain.llvm_cov, toolchain.llvm_profdata]:
+            asserts.true(env, tool.owner.repo_name.endswith(llvm_tools_repo), "{} is not from {}".format(tool.owner, llvm_tools_repo))
+    else:
+        asserts.equals(env, None, toolchain.llvm_cov)
     asserts.equals(env, ctx.attr.expected_edition, toolchain.default_edition)
     asserts.equals(env, ctx.attr.expected_bootstrap, toolchain._bootstrapping)
     asserts.equals(env, ctx.attr.expected_linker_preference, toolchain.linker_preference or "")
@@ -52,7 +60,7 @@ def _selection_test_impl(ctx):
         asserts.equals(env, "", tc.iso_date)
     return analysistest.end(env)
 
-def _selection_test(triple, bootstrap = False, exec_triple = "x86_64-unknown-linux-gnu"):
+def _selection_test(triple, bootstrap = False, exec_triple = "x86_64-unknown-linux-gnu", coverage = False):
     return analysistest.make(
         _selection_test_impl,
         attrs = {
@@ -60,6 +68,7 @@ def _selection_test(triple, bootstrap = False, exec_triple = "x86_64-unknown-lin
             "expected_exec_triple": attr.string(default = exec_triple),
             "expected_edition": attr.string(default = "2024"),
             "expected_bootstrap": attr.bool(default = bootstrap),
+            "coverage": attr.bool(default = coverage),
             "expected_linker": attr.string(),
             "expected_dlltool": attr.string(),
             "expected_linker_preference": attr.string(),
@@ -69,6 +78,7 @@ def _selection_test(triple, bootstrap = False, exec_triple = "x86_64-unknown-lin
         config_settings = {
             _PLATFORM: str(Label("//rs/platforms:" + triple)),
             _BOOTSTRAP: bootstrap,
+            "//command_line_option:collect_code_coverage": coverage,
             # Analyze BPF toolchain selection without building its source stdlib.
             _SOURCE_STDLIB: True,
             "//command_line_option:extra_execution_platforms": [str(Label("//rs/platforms:" + exec_triple))],
@@ -87,6 +97,7 @@ _musl_test = _selection_test("x86_64-unknown-linux-musl")
 _aarch64_musl_test = _selection_test("aarch64-unknown-linux-musl")
 _aarch64_exec_test = _selection_test("aarch64-unknown-linux-musl", exec_triple = "aarch64-unknown-linux-gnu")
 _gnu_test = _selection_test("x86_64-unknown-linux-gnu")
+_gnu_coverage_test = _selection_test("x86_64-unknown-linux-gnu", coverage = True)
 _musl_bootstrap_test = _selection_test("x86_64-unknown-linux-musl", bootstrap = True)
 _gnu_bootstrap_test = _selection_test("x86_64-unknown-linux-gnu", bootstrap = True)
 _bpfel_test = _selection_test("bpfel-unknown-none")
@@ -165,6 +176,7 @@ def declare_rustc_toolchains_test_suite(name):
         ("aarch64_musl", _aarch64_musl_test, {}),
         ("aarch64_exec_fallback", _aarch64_exec_test, {"expected_edition": "2021", "expected_cargo": "cargo"}),
         ("gnu_fallback", _gnu_test, {"expected_edition": "2021", "expected_cargo": "cargo"}),
+        ("gnu_coverage", _gnu_coverage_test, {"expected_edition": "2021", "expected_cargo": "cargo"}),
         ("musl_bootstrap", _musl_bootstrap_test, {}),
         ("gnu_bootstrap_fallback", _gnu_bootstrap_test, {"expected_edition": "2021", "expected_cargo": "cargo"}),
         ("bpfel", _bpfel_test, {"expected_linker": "bpf-linker", "expected_linker_preference": "rust"}),
