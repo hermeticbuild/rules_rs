@@ -10,6 +10,7 @@ consumer = { path = "consumer" }
 
 # rules_rs finds path crates through the workspace manifest, so list the
 # dependencies of consumer here too.
+buffer = { path = "buffer" }
 empty_env = { path = "empty_env" }
 helper = { path = "helper" }
 p1_env = { path = "p1_env" }
@@ -18,7 +19,9 @@ single = { path = "single" }
 
 # A different feature for each name of the plain Preview 1 target.
 [target.wasm32-wasi.dependencies]
+codec = { path = "codec", features = ["buffer"] }
 info = { path = "info", features = ["old-name"] }
 
 [target.wasm32-wasip1.dependencies]
+codec = { path = "codec", features = ["alloc"] }
 info = { path = "info", features = ["new-name"] }

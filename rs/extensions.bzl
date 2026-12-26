@@ -845,7 +845,7 @@ def _crate_impl(mctx):
     git_repos = {}
     platforms_by_key = {}
     for hub in hubs:
-        platforms_key = (tuple(hub.cfg.platform_triples), hub.cfg.rust_version)
+        platforms_key = (tuple(hub.cfg.platform_triples), hub.cfg.rust_version, hub.cfg.use_legacy_rules_rust_platforms)
         if platforms_key not in platforms_by_key:
             platforms_by_key[platforms_key] = cargo_platforms(*platforms_key)
         _generate_hub_and_spokes(

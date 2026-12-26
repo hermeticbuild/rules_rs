@@ -6,6 +6,9 @@ build = "build.rs"
 
 [lib]
 
+[dependencies]
+buffer = { path = "../buffer", optional = true }
+
 [features]
-new-name = []
-old-name = []
+new-name = ["dep:buffer"]
+old-name = ["buffer?/alloc"]

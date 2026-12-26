@@ -374,7 +374,7 @@
   "moduleExtensions": {
     "//visibility:repos.bzl%fixtures": {
       "general": {
-        "bzlTransitiveDigest": "bt2/O+FwoREb480jYWZ0FJsduF2T0wOeKmeKgOjjeCI=",
+        "bzlTransitiveDigest": "ImBpnuNXcmp9bMCSzi15hrQFscyHBiIrb6r73EtOt7k=",
         "usagesDigest": "bYsIb8OYoIu2/X1UZqTKwRlHNnUgTppHFMLx/QI1JV0=",
         "recordedInputs": [
           "REPO_MAPPING:,rules_rs rules_rs+",

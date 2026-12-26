@@ -299,6 +299,22 @@ use_repo(crate, "external_path_dependency")
     ]
 ]
 
+# This names both plain Preview 1 triples, although wasi_platform_deps_wasi_rust_1_81 has only one.
+crate.annotation_select(
+    build_script_env = {"ANNOTATED": "1"},
+    crate = "info",
+    repositories = [
+        "wasi_platform_deps_both_plain",
+        "wasi_platform_deps_both_plain_and_threads",
+        "wasi_platform_deps_wasi_rust_1_81",
+    ],
+    rustc_flags = ["--cfg=annotated_flag"],
+    triples = [
+        "wasm32-wasi",
+        "wasm32-wasip1",
+    ],
+)
+
 use_repo(
     crate,
     "wasi_platform_deps",

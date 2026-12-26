@@ -72,12 +72,19 @@ def wasi_platform_deps_test(name = "wasi_platform_deps_test"):
         )
         targets.append(target)
 
-    # The build script of this crate must get the features that the library gets.
-    for hub in ["wasi_platform_deps_both_plain", "wasi_platform_deps_both_plain_and_threads"]:
-        target = hub + "_build_script"
+    # The build script of info must get the features and annotations that the library gets.
+    # codec forwards a feature to a dependency that only the other plain name enables.
+    for hub, crate in [
+        ("wasi_platform_deps_both_plain", "codec"),
+        ("wasi_platform_deps_both_plain", "info"),
+        ("wasi_platform_deps_both_plain_and_threads", "codec"),
+        ("wasi_platform_deps_both_plain_and_threads", "info"),
+        ("wasi_platform_deps_wasi_rust_1_81", "info"),
+    ]:
+        target = "%s_%s" % (hub, crate)
         _wasi_build(
             name = target,
-            crate = "@%s//info-0.1.0" % hub,
+            crate = "@%s//%s-0.1.0" % (hub, crate),
             platform = ":legacy_wasip1",
             tags = ["manual"],
         )

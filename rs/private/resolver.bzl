@@ -10,11 +10,13 @@ def _count(states):
     return count
 
 def _cfg_platforms(ast, mask, features, platforms):
+    # Triples can share a bit. It matches if any of them does.
+    matches = 0
     for triple, bit in platforms.bits.items():
-        if mask & bit:
-            if not cfg_matches_ast(ast, platforms.attrs[triple], lambda name: bool(features.get(name, 0) & bit)):
-                mask ^= bit
-    return mask
+        if mask & ~matches & bit:
+            if cfg_matches_ast(ast, platforms.attrs[triple], lambda name: bool(features.get(name, 0) & bit)):
+                matches |= bit
+    return matches
 
 def _enable(state, name, mask, dirty):
     previous = state.features.get(name, 0)
@@ -41,6 +43,7 @@ def _resolve_features(state, states, dirty, platforms, debug):
             if weak:
                 dep_name = dep_name[:-1]
             unmatched = mask
+            inactive = 0
             for dep in state.deps_by_name.get(dep_name, []):
                 matches = unmatched & dep["platforms"]
                 feature_cfg = matches and dep.get("feature_cfg")
@@ -48,15 +51,19 @@ def _resolve_features(state, states, dirty, platforms, debug):
                     matches = _cfg_platforms(feature_cfg, matches, features, platforms)
                 if not matches:
                     continue
-                unmatched ^= matches
                 optional = dep.get("optional")
                 if optional and weak:
+                    # Another dependency with this name can be required.
+                    candidates = matches
                     matches &= features.get(dep_name, 0) | features.get("dep:" + dep_name, 0)
+                    inactive |= candidates ^ matches
+                unmatched ^= matches
                 _enable(states[dep["package_index"]], feature, matches, dirty)
                 if optional and not weak:
                     _enable(state, dep_name, matches, dirty)
                 if not unmatched:
                     break
+            unmatched &= ~inactive
             if debug and unmatched:
                 print("Skipping enabling subfeature", implication, "for", state.package["name"], "@", state.package["version"], "on", [t for t, bit in platforms.bits.items() if unmatched & bit])
 

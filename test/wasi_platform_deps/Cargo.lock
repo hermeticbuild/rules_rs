@@ -3,6 +3,17 @@
 version = 3
 
 [[package]]
+name = "buffer"
+version = "0.1.0"
+
+[[package]]
+name = "codec"
+version = "0.1.0"
+dependencies = [
+ "buffer",
+]
+
+[[package]]
 name = "consumer"
 version = "0.1.0"
 dependencies = [
@@ -24,6 +35,9 @@ version = "0.1.0"
 [[package]]
 name = "info"
 version = "0.1.0"
+dependencies = [
+ "buffer",
+]
 
 [[package]]
 name = "p1_env"
@@ -41,6 +55,8 @@ version = "0.1.0"
 name = "test"
 version = "0.1.0"
 dependencies = [
+ "buffer",
+ "codec",
  "consumer",
  "empty_env",
  "helper",

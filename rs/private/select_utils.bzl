@@ -16,29 +16,30 @@ _WASI_FALLBACK_LABEL = _config_label("wasm32-wasi-fallback")
 _LEGACY_WASIP2_LABEL = _legacy_config_label("wasm32-wasip2")
 
 def canonical_triple(triple, use_legacy_rules_rust_platforms, platform_triples):
-    """Returns wasm32-wasip1 for wasm32-wasi if a legacy closure has both, as they match the same targets."""
+    """Returns wasm32-wasip1 for wasm32-wasi if a legacy hub or select has both, as they match the same targets."""
     if use_legacy_rules_rust_platforms and triple == "wasm32-wasi" and "wasm32-wasip1" in platform_triples:
         return "wasm32-wasip1"
     return triple
 
-def merge_plain_wasip1(platform_values, use_legacy_rules_rust_platforms, platform_triples, merge):
-    """Merges the values of wasm32-wasi into wasm32-wasip1 when they share a label.
+def merge_plain_wasip1(platform_values, use_legacy_rules_rust_platforms, merge):
+    """Merges the values of wasm32-wasi into wasm32-wasip1 when a legacy select has both.
 
+    An annotation can name triples that the closure does not resolve for, so this
+    tests the keys of `platform_values` instead of the triples of the closure.
     Other triples can share a legacy label too, such as GNU and musl. They stay separate.
 
     Args:
         platform_values: Dictionary of target triples to values.
         use_legacy_rules_rust_platforms: Whether to prefer the rules_rust settings.
-        platform_triples: Every triple that the closure resolves for.
         merge: Function that combines two values.
 
     Returns:
         A dictionary like `platform_values`, with at most one plain Preview 1 triple
-        if the closure has both.
+        if `use_legacy_rules_rust_platforms` is set.
     """
     merged = {}
     for triple, value in platform_values.items():
-        triple = canonical_triple(triple, use_legacy_rules_rust_platforms, platform_triples)
+        triple = canonical_triple(triple, use_legacy_rules_rust_platforms, platform_values)
         merged[triple] = merge(merged[triple], value) if triple in merged else value
     return merged
 

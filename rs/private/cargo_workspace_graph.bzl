@@ -1,7 +1,7 @@
 load("@bazel_skylib//lib:paths.bzl", "paths")
 load("//rs/private:cfg_parser.bzl", "cfg_matches_expr_for_cfg_attrs", "triple_to_cfg_attrs")
 load("//rs/private:resolver.bzl", "resolve")
-load("//rs/private:select_utils.bzl", "compute_select", "consumer_platform_label", _platform_label = "platform_label")
+load("//rs/private:select_utils.bzl", "canonical_triple", "compute_select", "consumer_platform_label", _platform_label = "platform_label")
 load("//rs/private:semver.bzl", "select_matching_version")
 
 platform_label = _platform_label
@@ -34,13 +34,19 @@ def shared_and_per_platform(platform_items, use_legacy_rules_rust_platforms):
 def render_string_list(items):
     return ",\n            ".join(['"%s"' % item for item in sorted(items)])
 
-def cargo_platforms(triples, rust_version = ""):
+def cargo_platforms(triples, rust_version = "", use_legacy_rules_rust_platforms = False):
     attrs = {triple: triple_to_cfg_attrs(triple, rust_version) for triple in triples}
     bits = {}
+    bits_by_canonical_triple = {}
     bit = 1
     for triple in attrs:
-        bits[triple] = bit
-        bit <<= 1
+        # The plain WASI names of a legacy hub select the same crates, so resolve them as one
+        # platform. A feature that one name requests must reach a dependency of the other.
+        canonical = canonical_triple(triple, use_legacy_rules_rust_platforms, attrs)
+        if canonical not in bits_by_canonical_triple:
+            bits_by_canonical_triple[canonical] = bit
+            bit <<= 1
+        bits[triple] = bits_by_canonical_triple[canonical]
     all_platforms = bit - 1
     return struct(
         attrs = attrs,

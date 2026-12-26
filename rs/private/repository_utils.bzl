@@ -1,7 +1,7 @@
 load("@bazel_skylib//lib:paths.bzl", "paths")
 load(":cargo_toml_utils.bzl", "cargo_toml_is_proc_macro")
 load(":cargo_workspace_graph.bzl", "relative_to_workspace")
-load(":select_utils.bzl", "canonical_triple", "compute_select", "merge_items", "merge_plain_wasip1", "platform_label")
+load(":select_utils.bzl", "compute_select", "merge_items", "merge_plain_wasip1", "platform_label")
 load(":semver.bzl", "parse_full_version")
 
 # Bazel 8 does not define attr.label_list_dict.
@@ -29,7 +29,7 @@ def render_select(non_platform_items, platform_items, use_legacy_rules_rust_plat
     if not branches:
         return common_items, ""
 
-    branches = merge_plain_wasip1(branches, use_legacy_rules_rust_platforms, platform_triples, merge_items)
+    branches = merge_plain_wasip1(branches, use_legacy_rules_rust_platforms, merge_items)
     branches = [(platform_label(k, use_legacy_rules_rust_platforms, platform_triples), repr(v)) for k, v in branches.items()]
     branches.append(("//conditions:default", "[],"))
 
@@ -39,7 +39,7 @@ def _merge_env_expressions(a, b):
     return a if a == b else a + " | " + b
 
 def render_select_build_script_env(platform_items, use_legacy_rules_rust_platforms, platform_triples):
-    platform_items = merge_plain_wasip1(platform_items, use_legacy_rules_rust_platforms, platform_triples, _merge_env_expressions)
+    platform_items = merge_plain_wasip1(platform_items, use_legacy_rules_rust_platforms, _merge_env_expressions)
     branches = [
         (platform_label(triple, use_legacy_rules_rust_platforms, platform_triples), items)
         for triple, items in platform_items.items()
@@ -330,14 +330,6 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
 
     # Feature resolution records every platform triple, including those without features.
     platform_triples = attr.crate_features_select.keys()
-
-    # The library and the build script must get the same features.
-    conditional_crate_features = merge_plain_wasip1(conditional_crate_features, use_legacy_rules_rust_platforms, platform_triples, merge_items)
-    feature_triples = [
-        triple
-        for triple in platform_triples
-        if canonical_triple(triple, use_legacy_rules_rust_platforms, platform_triples) == triple
-    ]
     build_deps, conditional_build_deps = render_select(attr.build_script_deps, attr.build_script_deps_select, use_legacy_rules_rust_platforms, platform_triples)
     build_script_compile_data = [str(label) for label in getattr(attr, "build_script_compile_data", [])]
     build_script_data, conditional_build_script_data = render_select(attr.build_script_data, attr.build_script_data_select, use_legacy_rules_rust_platforms, platform_triples)
@@ -388,7 +380,7 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
         compile_data_attr = "%s    crate_compile_data = %s,\n" % (indent, repr(compile_data)) if compile_data else "",
         extra_compile_data_attr = extra_compile_data_attr,
         crate_features = repr(sorted(crate_features)),
-        triples = repr(feature_triples),
+        triples = repr(platform_triples),
         conditional_crate_features = repr(conditional_crate_features),
         crate_root = values["crate_root"],
         edition = values["edition"],
