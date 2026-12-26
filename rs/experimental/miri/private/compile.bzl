@@ -86,6 +86,12 @@ def miri_direct_deps(deps, aliases):
 def _host_dep_variants(deps, proc_macro_only = False):
     variants = []
     for dep in deps:
+        # proc_macro_deps is an exec-configured copy of deps (the rules_rust fork's rust_library
+        # passes both), so it also holds the crate's build script. Only its proc-macros belong
+        # here; a second BuildInfo makes rustc_compile fail with "Several deps are providing
+        # build information".
+        if proc_macro_only and MiriCrateInfo not in dep and CrateInfo not in dep:
+            continue
         crate_info = None
         dep_info = None
         if MiriCrateInfo in dep:
@@ -189,6 +195,13 @@ def _miri_compile_action(target, ctx, crate, toolchain_type):
         args.add("--cfg=miri")
         direct_inputs.append(toolchain.miri_sysroot)
         env["MIRI_SYSROOT"] = toolchain.miri_sysroot.path
+
+        # The crate's own build script: its OUT_DIR, as rustc_compile sets it for the host
+        # compile. Its flags and rustc env already come in through _rustc_files.
+        for dep in ctx.rule.attr.deps:
+            if BuildInfo in dep and dep[BuildInfo].out_dir:
+                env["OUT_DIR"] = "${pwd}/" + dep[BuildInfo].out_dir.path
+                direct_inputs.append(dep[BuildInfo].out_dir)
         mnemonic = "MiriRustc"
         progress_message = "Compiling Rust dependency for Miri %{label}"
 
@@ -223,7 +236,10 @@ def _miri_compile_action(target, ctx, crate, toolchain_type):
 
 def _miri_host_toolchain(toolchain, rust_toolchain):
     parsed_target = _parse_triple(toolchain.exec_triple)
-    compile_files = depset([toolchain.host_miri_sysroot], transitive = [toolchain.all_files])
+
+    # The rust_toolchain's flags carry over (structs.to_dict below) and are expanded against
+    # its own sysroot, e.g. a -B into its gcc-ld for a proc-macro link, so stage that too.
+    compile_files = depset([toolchain.host_miri_sysroot], transitive = [toolchain.all_files, rust_toolchain.sysroot_files])
     fields = structs.to_dict(rust_toolchain)
     fields.update({
         "all_files": compile_files,
