@@ -10,7 +10,7 @@ bazel_dep(name = "supply_chain_tools", version = "0.0.1")
 
 git_override(
     module_name = "package_metadata",
-    commit = "15dad57b95f15c6595ce4ebd1133f258e91b7cf6",
+    commit = "5fbeda7e2768aa2048682dfd4664ce1e92682466",
     remote = "https://github.com/bazel-contrib/supply-chain",
     strip_prefix = "metadata",
 )

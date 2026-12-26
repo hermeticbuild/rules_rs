@@ -6,6 +6,28 @@ from pathlib import Path
 
 from python.runfiles import runfiles
 
+_PRECEDENCE = {"OR": 1, "AND": 2, "WITH": 3}
+
+
+def _render(node, parent=0):
+    """Renders a license attribute node back to an SPDX expression."""
+    operator = node.get("operator")
+    if operator is None:
+        identifier = node["kind"]["identifier"]
+        return identifier + "+" if node.get("or_later") else identifier
+    if operator == "WITH":
+        text = "%s WITH %s" % (
+            _render(node["operands"][0], _PRECEDENCE["WITH"]),
+            node["exception"]["identifier"],
+        )
+    else:
+        text = (" %s " % operator).join(
+            _render(operand, _PRECEDENCE[operator]) for operand in node["operands"]
+        )
+    if _PRECEDENCE[operator] < parent:
+        return "(%s)" % text
+    return text
+
 
 def main():
     manifest, purl, expression, *original = sys.argv[1:]
@@ -25,7 +47,7 @@ def main():
         return
     assert set(attributes) == {"build.bazel.attribute.license"}, attributes
     license_document = json.loads(files[attributes["build.bazel.attribute.license"]].read_text())
-    assert license_document["kind"]["identifier"] == expression, license_document
+    assert _render(license_document["expression"]) == expression, (license_document, expression)
     if original:
         collected_text = files[license_document["text"]].read_bytes()
         original_text = Path(resolver.Rlocation(original[0])).read_bytes()
