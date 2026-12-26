@@ -1,0 +1,6 @@
+[package]
+name = "path_dependency_workspace_demo"
+edition = "2024"
+
+[dependencies]
+member = { path = "../vendor/member" }
