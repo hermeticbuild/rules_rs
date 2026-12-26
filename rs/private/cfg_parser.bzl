@@ -1,5 +1,7 @@
 """Parses Cargo `cfg(...)` expressions and evaluates them against target triples."""
 
+load(":semver.bzl", "parse_full_version")
+
 _VARIADIC_CFG_OPS = ("all", "any")
 
 _TARGET_CFG_KEYS = (
@@ -201,7 +203,21 @@ def _normalize_arch(arch_raw):
 # (thumbv7m-none-eabi, thumbv7em-none-eabihf).
 _BARE_ABIS = ["eabi", "eabihf"]
 
-def _split_triple(triple):
+# WASI triples omit the vendor and encode the preview in the OS component.
+_WASI_ENVS = {
+    "wasi": "",
+    "wasip1": "p1",
+    "wasip2": "p2",
+}
+
+def _wasi_env(wasi_os, rust_version):
+    # Rust 1.81 changed target_env from "" to "p1" for the Preview 1 targets.
+    # Channel names such as nightly have the current value.
+    if wasi_os == "wasip1" and rust_version[:1].isdigit() and parse_full_version(rust_version)[:2] < (1, 81):
+        return ""
+    return _WASI_ENVS[wasi_os]
+
+def _split_triple(triple, rust_version):
     """Splits a triple into (arch, vendor, os, env, abi) for cfg evaluation.
 
     A 4-part triple is positional. A 3-part triple is not: the third component
@@ -209,6 +225,7 @@ def _split_triple(triple):
 
     Args:
         triple (str): A platform triple, e.g. `armv7-linux-androideabi`.
+        rust_version (str): The Rust release or channel, or "" for current Rust.
 
     Returns:
         Raw architecture and OS spellings, plus cfg vendor, environment and ABI.
@@ -219,6 +236,10 @@ def _split_triple(triple):
     os_raw = _get(parts, 2, "none")
     env = "-".join(parts[3:])
     abi = _abi_from_env(env)
+
+    if arch == "wasm32" and vendor in _WASI_ENVS:
+        # The optional third component names a target feature (wasm32-wasip1-threads).
+        return arch, "unknown", "wasi", _wasi_env(vendor, rust_version), ""
 
     if vendor == "none":
         # <arch>-none[-<abi>]: these bare-metal triples omit the vendor. The
@@ -335,17 +356,19 @@ def _target_has_feature(ctx, feature):
 
     return False
 
-def triple_to_cfg_attrs(triple):
+def triple_to_cfg_attrs(triple, rust_version = ""):
     """Derives the `cfg` attributes of a target triple.
 
     Args:
         triple: The target triple, e.g. `x86_64-unknown-linux-gnu`.
+        rust_version: The Rust release or channel whose `cfg` values to use, e.g. `1.80.1`.
+            Defaults to current Rust.
 
     Returns:
         A dict of `cfg` keys such as `target_os` to their values, the bare predicates such as
         `unix`, and the triple itself as `_triple`.
     """
-    arch_raw, vendor_part, os_raw_part, env_part, abi_part = _split_triple(triple)
+    arch_raw, vendor_part, os_raw_part, env_part, abi_part = _split_triple(triple, rust_version)
 
     arch_norm = _normalize_arch(arch_raw)
     os_norm = _normalize_os(os_raw_part)

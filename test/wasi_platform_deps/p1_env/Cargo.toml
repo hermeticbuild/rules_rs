@@ -1,0 +1,6 @@
+[package]
+name = "p1_env"
+version = "0.1.0"
+edition = "2021"
+
+[lib]

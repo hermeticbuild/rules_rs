@@ -1,0 +1,22 @@
+[package]
+name = "consumer"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+
+[target.'cfg(any(target_os = "none", target_os = "wasi"))'.dependencies]
+helper = { path = "../helper" }
+
+# A literal triple, so the plain and threaded Preview 1 targets differ.
+[target.wasm32-wasip1.dependencies]
+single = { path = "../single" }
+
+[target.'cfg(all(target_os = "wasi", target_env = ""))'.dependencies]
+empty_env = { path = "../empty_env" }
+
+[target.'cfg(all(target_os = "wasi", target_env = "p1"))'.dependencies]
+p1_env = { path = "../p1_env" }
+
+[target.'cfg(all(target_os = "wasi", target_env = "p2"))'.dependencies]
+p2_env = { path = "../p2_env" }

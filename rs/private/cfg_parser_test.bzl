@@ -312,9 +312,51 @@ def _triple_normalization_test_impl(ctx):
 
 triple_normalization_test = unittest.make(_triple_normalization_test_impl)
 
+def _wasi_triple_test_impl(ctx):
+    env = unittest.begin(ctx)
+
+    for triple, target_env in [
+        ("wasm32-wasi", ""),
+        ("wasm32-wasip1", "p1"),
+        ("wasm32-wasip1-threads", "p1"),
+        ("wasm32-wasip2", "p2"),
+    ]:
+        _assert_attrs(env, triple, {
+            "target_arch": "wasm32",
+            "target_vendor": "unknown",
+            "target_os": "wasi",
+            "target_env": target_env,
+            "target_abi": "",
+            "target_family": "wasm",
+            "target_pointer_width": "32",
+            "unix": False,
+            "wasm": True,
+        })
+
+    # rustc reported an empty target_env for Preview 1 until 1.81.
+    for rust_version, target_env in [
+        ("1.78.0", ""),
+        ("1.80.1", ""),
+        ("1.81.0", "p1"),
+        ("1.92.0", "p1"),
+        ("nightly", "p1"),
+        ("nightly/2026-04-20", "p1"),
+        ("beta", "p1"),
+    ]:
+        for triple in ["wasm32-wasip1", "wasm32-wasip1-threads"]:
+            attrs = triple_to_cfg_attrs(triple, rust_version)
+            asserts.equals(env, target_env, attrs["target_env"], "%s with Rust %s" % (triple, rust_version))
+            asserts.equals(env, "wasi", attrs["target_os"])
+        asserts.equals(env, "p2", triple_to_cfg_attrs("wasm32-wasip2", rust_version)["target_env"])
+
+    return unittest.end(env)
+
+wasi_triple_test = unittest.make(_wasi_triple_test_impl)
+
 def cfg_parser_tests():
     return unittest.suite(
         "cfg_parser_tests",
         cfg_parser_smoke_test,
         triple_normalization_test,
+        wasi_triple_test,
     )

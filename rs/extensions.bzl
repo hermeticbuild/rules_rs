@@ -557,6 +557,7 @@ crate.annotation(
         [],
         workspace_resolution.workspace_dep_labels_by_triple,
         use_legacy_rules_rust_platforms,
+        platform_triples,
     )
 
     hub_contents.append(
@@ -581,7 +582,7 @@ filegroup(
     for target_name, lint_flags in lint_targets:
         hub_contents.append(_render_cargo_lints_target(target_name, lint_flags))
 
-    resolved_platforms = set([platform_label(triple, use_legacy_rules_rust_platforms) for triple in platform_triples])
+    resolved_platforms = set([platform_label(triple, use_legacy_rules_rust_platforms, platform_triples) for triple in platform_triples])
 
     files["BUILD.bazel"] = "\n".join(hub_contents)
     files["platforms.bzl"] = "RESOLVED_PLATFORMS = select(%s)\n" % repr({
@@ -840,15 +841,15 @@ def _crate_impl(mctx):
 
     facts = {}
     git_repos = {}
-    platforms_by_triples = {}
+    platforms_by_key = {}
     for hub in hubs:
-        triples = tuple(hub.cfg.platform_triples)
-        if triples not in platforms_by_triples:
-            platforms_by_triples[triples] = cargo_platforms(triples)
+        platforms_key = (tuple(hub.cfg.platform_triples), hub.cfg.rust_version)
+        if platforms_key not in platforms_by_key:
+            platforms_by_key[platforms_key] = cargo_platforms(*platforms_key)
         _generate_hub_and_spokes(
             mctx,
             hub,
-            platforms_by_triples[triples],
+            platforms_by_key[platforms_key],
             cargo_path = cargo_path,
             suggested_annotation_snippet_paths = suggested_annotation_snippet_paths,
             git_repos = git_repos,
@@ -960,6 +961,11 @@ _from_cargo = tag_class(
         "platform_triples": attr.string_list(
             mandatory = True,
             doc = "The set of triples to resolve for. They must correspond to the union of any exec/target platforms that will participate in your build.",
+        ),
+        "rust_version": attr.string(
+            doc = "The Rust release that builds this closure, e.g. `1.80.1`. Set this for releases older than 1.81, " +
+                  "which report an empty `target_env` for `wasm32-wasip1` and `wasm32-wasip1-threads` instead of `p1`. " +
+                  "It selects the `cfg` values used to resolve dependencies, not the toolchain. Defaults to current Rust.",
         ),
         "use_legacy_rules_rust_platforms": attr.bool(
             doc = "If true, use the legacy rules_rust platforms. If false, use rules_rs platforms.",

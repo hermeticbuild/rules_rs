@@ -75,7 +75,7 @@ def _select_by_triple(by_platform):
         return {}
 
     return {
-        triple: by_platform.get(platform_label(triple, False), [])
+        triple: by_platform.get(platform_label(triple, False, ALL_TARGET_TRIPLES), [])
         for triple in ALL_TARGET_TRIPLES
     }
 
@@ -276,7 +276,7 @@ def _generate_source_stdlib_build_files(rctx, root_build):
         dep_converter = cargo_metadata_dep_to_dep_dict,
         skip_internal_rustc_placeholder_crates = False,
     )
-    platforms = cargo_platforms(ALL_TARGET_TRIPLES)
+    platforms = cargo_platforms(ALL_TARGET_TRIPLES, rctx.attr.version)
     resolve_cargo_workspace_members(
         rctx,
         cargo_metadata = workspace_cargo_metadata,

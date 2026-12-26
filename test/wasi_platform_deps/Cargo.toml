@@ -1,0 +1,17 @@
+[package]
+name = "test"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+
+[dependencies]
+consumer = { path = "consumer" }
+
+# rules_rs finds path crates through the workspace manifest, so list the
+# dependencies of consumer here too.
+empty_env = { path = "empty_env" }
+helper = { path = "helper" }
+p1_env = { path = "p1_env" }
+p2_env = { path = "p2_env" }
+single = { path = "single" }
