@@ -1136,7 +1136,7 @@ _annotation = tag_class(
             doc = "Visibility of generated libraries, procedural macros, binaries, and hub aliases. Labels resolve in the declaring module. Generated dependencies within the Cargo closure retain access; package metadata remains public.",
         ),
         "workspace_cargo_toml": attr.string(
-            doc = "For crates from git, the ruleset assumes the (workspace) Cargo.toml is in the repo root. This attribute overrides the assumption.",
+            doc = "For crates from git, the ruleset assumes the (workspace) Cargo.toml is in the repo root. This attribute overrides the assumption. Set it if downloading the Cargo.toml fails with a 404 error.",
             default = "Cargo.toml",
         ),
     },
