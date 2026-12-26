@@ -15,6 +15,7 @@ load(
     "resolve_package_facts",
     "split_lockfile_packages",
     "workspace_dep_data",
+    _bazel_package_for = "bazel_package_for",
     _fq_crate = "fq_crate",
     _manifest_package_dir = "manifest_package_dir",
     _normalize_path = "normalize_path",
@@ -459,7 +460,7 @@ crate.annotation(
             cargo_toml_json = toml.decode_file(mctx, package["manifest_path"])
         lints = cargo_toml_json.get("lints", {})
         package_dir = _manifest_package_dir(manifest_path, repo_root)
-        bazel_package = paths.join(workspace_package, package_dir) if package_dir else workspace_package
+        bazel_package = _bazel_package_for(workspace_package, package_dir)
 
         if lints.get("workspace") == True:
             if workspace_lints_present:
@@ -519,7 +520,7 @@ crate.annotation(
 
     for package in cargo_metadata["packages"]:
         package_dir = _manifest_package_dir(package["manifest_path"], repo_root)
-        bazel_package = paths.join(workspace_package, package_dir).removesuffix("/")
+        bazel_package = _bazel_package_for(workspace_package, package_dir)
         if not bazel_package:
             # The alias relies on Bazel's `//foo/bar` -> `//foo/bar:bar`
             # shorthand to pick a target name. When the workspace member is
