@@ -220,6 +220,10 @@ def _split_triple(triple):
     env = "-".join(parts[3:])
     abi = _abi_from_env(env)
 
+    # WASI triples omit the vendor and encode the preview in the OS component.
+    if arch == "wasm32" and vendor == "wasip1":
+        return arch, "unknown", "wasi", "p1", ""
+
     if vendor == "none":
         # <arch>-none[-<abi>]: these bare-metal triples omit the vendor. The
         # optional third component is an ABI or object format, not the OS.

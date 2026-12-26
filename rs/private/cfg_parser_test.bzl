@@ -199,6 +199,13 @@ def _triple_normalization_test_impl(ctx):
         "unix": True,
     })
 
+    _assert_attrs(env, "wasm32-wasip1", {
+        "target_os": "wasi",
+        "target_env": "p1",
+        "target_vendor": "unknown",
+        "target_abi": "",
+    })
+
     # Bare-metal Arm: the third component is an ABI, so the OS sits in the
     # vendor slot and the triple names no vendor at all.
     _assert_attrs(env, "thumbv7m-none-eabi", {
