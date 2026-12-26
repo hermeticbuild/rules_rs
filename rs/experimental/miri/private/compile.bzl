@@ -216,6 +216,7 @@ def _miri_compile_action(target, ctx, crate, toolchain_type):
     )
 
     return struct(
+        direct_deps = direct_deps,
         output = output,
         transitive_inputs = depset([output], transitive = transitive_inputs),
         transitive_outputs = depset([output], transitive = [dep.transitive_outputs for dep in direct_deps]),
