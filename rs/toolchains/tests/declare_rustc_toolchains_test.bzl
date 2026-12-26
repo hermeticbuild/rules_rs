@@ -60,7 +60,7 @@ def _selection_test(triple, bootstrap = False, exec_triple = "x86_64-unknown-lin
             "expected_exec_triple": attr.string(default = exec_triple),
             "expected_edition": attr.string(default = "2024"),
             "expected_bootstrap": attr.bool(default = bootstrap),
-            "expected_linker": attr.string(),
+            "expected_linker": attr.string(default = "rust-lld"),
             "expected_dlltool": attr.string(),
             "expected_linker_preference": attr.string(),
             "expected_cargo": attr.string(default = "custom-cargo"),
@@ -119,6 +119,20 @@ _unsupported_platform_test = analysistest.make(
     config_settings = {_PLATFORM: str(Label("//rs/platforms:x86_64-unknown-linux-gnu"))},
 )
 
+def _build_script_linker_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    runs = [action for action in analysistest.target_actions(env) if action.mnemonic == "CargoBuildScriptRun"]
+    asserts.equals(env, 1, len(runs))
+    linker = runs[0].env["LD"].split("/")[-1].removesuffix(".exe")
+    asserts.equals(env, ctx.attr.expect_rust_lld, linker == "rust-lld", "LD is " + linker)
+    return analysistest.end(env)
+
+# A build script without the cc toolchain gets rust-lld as `LD`; one with it keeps the cc linker.
+build_script_linker_test = analysistest.make(
+    _build_script_linker_test_impl,
+    attrs = {"expect_rust_lld": attr.bool(mandatory = True)},
+)
+
 def declare_rustc_toolchains_test_suite(name):
     """Checks target-triple restrictions and analysis on unsupported platforms.
 
@@ -169,12 +183,12 @@ def declare_rustc_toolchains_test_suite(name):
         ("gnu_bootstrap_fallback", _gnu_bootstrap_test, {"expected_edition": "2021", "expected_cargo": "cargo"}),
         ("bpfel", _bpfel_test, {"expected_linker": "bpf-linker", "expected_linker_preference": "rust"}),
         ("bpfeb_fallback", _bpfeb_test, {"expected_edition": "2021", "expected_cargo": "cargo", "expected_linker": "bpf-linker", "expected_linker_preference": "rust"}),
-        ("thumbv6m", _thumbv6m_test, {"expected_linker": "rust-lld"}),
-        ("riscv32imac", _riscv32imac_test, {"expected_linker": "rust-lld"}),
-        ("x86_64_none", _x86_64_none_test, {"expected_linker": "rust-lld"}),
-        ("uefi", _uefi_test, {"expected_linker": "rust-lld", "expected_linker_preference": "rust", "expected_flags": ["--cfg=custom_uefi", "-Cdebuginfo=0", "-Clink-arg=/DEBUG:none"]}),
-        ("uefi_bootstrap", _uefi_bootstrap_test, {"expected_linker": "rust-lld", "expected_linker_preference": "rust", "expected_flags": ["--cfg=custom_uefi", "-Cdebuginfo=0", "-Clink-arg=/DEBUG:none"]}),
-        ("aarch64_uefi", _aarch64_uefi_test, {"expected_linker": "rust-lld", "expected_linker_preference": "rust", "expected_flags": ["-Cdebuginfo=0", "-Clink-arg=/DEBUG:none"]}),
+        ("thumbv6m", _thumbv6m_test, {}),
+        ("riscv32imac", _riscv32imac_test, {}),
+        ("x86_64_none", _x86_64_none_test, {}),
+        ("uefi", _uefi_test, {"expected_linker_preference": "rust", "expected_flags": ["--cfg=custom_uefi", "-Cdebuginfo=0", "-Clink-arg=/DEBUG:none"]}),
+        ("uefi_bootstrap", _uefi_bootstrap_test, {"expected_linker_preference": "rust", "expected_flags": ["--cfg=custom_uefi", "-Cdebuginfo=0", "-Clink-arg=/DEBUG:none"]}),
+        ("aarch64_uefi", _aarch64_uefi_test, {"expected_linker_preference": "rust", "expected_flags": ["-Cdebuginfo=0", "-Clink-arg=/DEBUG:none"]}),
         ("windows_gnu", _windows_gnu_test, {"expected_dlltool": "llvm-dlltool"}),
         ("windows_gnullvm", _windows_gnullvm_test, {}),
         ("windows_msvc", _windows_msvc_test, {}),
