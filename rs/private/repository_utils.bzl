@@ -283,7 +283,7 @@ _RUST_CRATE_MACRO_CALL = """{indent}rust_crate(
 {indent}    ]{extra_deps}{conditional_deps},
 {indent}    link_deps = [
 {indent}        {link_deps}
-{indent}    ]{conditional_link_deps},
+{indent}    ]{extra_link_deps}{conditional_link_deps},
 {indent}    data = [
 {indent}        {data}
 {indent}    ],
@@ -314,7 +314,7 @@ _RUST_CRATE_MACRO_CALL = """{indent}rust_crate(
 {skip_deps_verification_attr}{indent})
 """
 
-def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", indent = "", skip_deps_verification = False):
+def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", extra_link_deps = "", indent = "", skip_deps_verification = False):
     # We keep conditional_crate_features unrendered here because it must be treated specially for build scripts.
     # See `rs/private/rust_crate.bzl` for details.
     crate_features, conditional_crate_features = compute_select(
@@ -328,7 +328,7 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
     build_script_tools, conditional_build_script_tools = render_select(attr.build_script_tools, attr.build_script_tools_select, use_legacy_rules_rust_platforms)
     rustc_flags, conditional_rustc_flags = render_select(attr.rustc_flags, attr.rustc_flags_select, use_legacy_rules_rust_platforms)
     deps, conditional_deps = render_select(attr.deps + bazel_metadata.get("deps", []), attr.deps_select, use_legacy_rules_rust_platforms)
-    link_deps, conditional_link_deps = render_select(getattr(attr, "link_deps", []), getattr(attr, "link_deps_select", {}), use_legacy_rules_rust_platforms)
+    link_deps, conditional_link_deps = render_select(getattr(attr, "link_deps", []) + bazel_metadata.get("link_deps", []), getattr(attr, "link_deps_select", {}), use_legacy_rules_rust_platforms)
     target_compatible_with, conditional_target_compatible_with = render_select(getattr(attr, "target_compatible_with", []), getattr(attr, "target_compatible_with_select", {}), use_legacy_rules_rust_platforms)
     build_script_env_files = getattr(attr, "build_script_env_files", []) + ["cargo_toml_env_vars.env"]
 
@@ -336,6 +336,7 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
 
     list_indent = ",\n%s        " % indent
     extra_deps = " + " + extra_deps if extra_deps else ""
+    extra_link_deps = " + " + extra_link_deps if extra_link_deps else ""
     compile_data = [str(label) for label in getattr(attr, "compile_data", [])]
     extra_compile_data = getattr(attr, "extra_compile_data", [])
     extra_compile_data_attr = ""
@@ -367,6 +368,7 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
         extra_deps = extra_deps,
         conditional_deps = " + " + conditional_deps if conditional_deps else "",
         link_deps = list_indent.join(['"%s"' % d for d in sorted(link_deps)]),
+        extra_link_deps = extra_link_deps,
         conditional_link_deps = " + " + conditional_link_deps if conditional_link_deps else "",
         data = list_indent.join(['"%s"' % str(d) for d in attr.data]),
         compile_data_attr = "%s    crate_compile_data = %s,\n" % (indent, repr(compile_data)) if compile_data else "",
