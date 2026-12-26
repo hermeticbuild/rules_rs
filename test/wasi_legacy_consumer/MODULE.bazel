@@ -38,7 +38,14 @@ crate = use_extension("@my_rs//rs:extensions.bzl", "crate")
                 "wasm32-wasip1-threads",
             ],
         ),
+        (
+            "wasi_legacy_consumer_both_plain",
+            [
+                "wasm32-wasi",
+                "wasm32-wasip1",
+            ],
+        ),
     ]
 ]
 
-use_repo(crate, "wasi_legacy_consumer_wasi", "wasi_legacy_consumer_wasip1")
+use_repo(crate, "wasi_legacy_consumer_both_plain", "wasi_legacy_consumer_wasi", "wasi_legacy_consumer_wasip1")

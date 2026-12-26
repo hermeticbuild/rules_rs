@@ -13,7 +13,7 @@ cfg-if = "=1.0.0"
 
 # Literal triples, so the plain and threaded Preview 1 targets differ.
 [target.wasm32-wasi.dependencies]
-itoa = "=1.0.11"
+scopeguard = "=1.2.0"
 
 [target.wasm32-wasip1.dependencies]
 itoa = "=1.0.11"

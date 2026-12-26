@@ -15,6 +15,36 @@ _THREADED_WASIP1_LABEL = _config_label(_THREADED_WASIP1_TRIPLE)
 _WASI_FALLBACK_LABEL = _config_label("wasm32-wasi-fallback")
 _LEGACY_WASIP2_LABEL = _legacy_config_label("wasm32-wasip2")
 
+def canonical_triple(triple, use_legacy_rules_rust_platforms, platform_triples):
+    """Returns wasm32-wasip1 for wasm32-wasi if a legacy closure has both, as they match the same targets."""
+    if use_legacy_rules_rust_platforms and triple == "wasm32-wasi" and "wasm32-wasip1" in platform_triples:
+        return "wasm32-wasip1"
+    return triple
+
+def merge_plain_wasip1(platform_values, use_legacy_rules_rust_platforms, platform_triples, merge):
+    """Merges the values of wasm32-wasi into wasm32-wasip1 when they share a label.
+
+    Other triples can share a legacy label too, such as GNU and musl. They stay separate.
+
+    Args:
+        platform_values: Dictionary of target triples to values.
+        use_legacy_rules_rust_platforms: Whether to prefer the rules_rust settings.
+        platform_triples: Every triple that the closure resolves for.
+        merge: Function that combines two values.
+
+    Returns:
+        A dictionary like `platform_values`, with at most one plain Preview 1 triple
+        if the closure has both.
+    """
+    merged = {}
+    for triple, value in platform_values.items():
+        triple = canonical_triple(triple, use_legacy_rules_rust_platforms, platform_triples)
+        merged[triple] = merge(merged[triple], value) if triple in merged else value
+    return merged
+
+def merge_items(a, b):
+    return sorted(set(a) | set(b))
+
 def platform_label(triple, use_legacy_rules_rust_platforms, platform_triples):
     """Returns the label of the `config_setting` that matches a target triple.
 
@@ -28,6 +58,8 @@ def platform_label(triple, use_legacy_rules_rust_platforms, platform_triples):
     """
     if not use_legacy_rules_rust_platforms:
         return _config_label(triple)
+
+    triple = canonical_triple(triple, use_legacy_rules_rust_platforms, platform_triples)
 
     # The rules_rust settings for plain and threaded Preview 1 have identical constraints,
     # so a select() on both is ambiguous. Only the rules_rs settings test for threads.

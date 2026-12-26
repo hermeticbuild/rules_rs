@@ -1,3 +1,4 @@
+load("@wasi_legacy_consumer_both_plain//wasi_legacy_consumer:data.bzl", both_plain_deps = "all_crate_deps")
 load("@wasi_legacy_consumer_wasi//wasi_legacy_consumer:data.bzl", wasi_deps = "all_crate_deps")
 load("@wasi_legacy_consumer_wasip1//wasi_legacy_consumer:data.bzl", wasip1_deps = "all_crate_deps")
 load(":deps_test.bzl", "linux_deps_test", "wasip1_deps_test", "wasip1_threads_deps_test", "wasip2_deps_test")
@@ -15,6 +16,10 @@ platform(
         tags = ["manual"],
     )
     for name, deps in [
+        (
+            "both_plain",
+            both_plain_deps(),
+        ),
         (
             "wasi",
             wasi_deps(),
@@ -35,34 +40,52 @@ platform(
 ]
 
 [
-    test_rule(
-        name = "%s_%s_test" % (hub, name),
-        crates = crates,
+    linux_deps_test(
+        name = hub + "_linux_test",
+        crates = ["memchr"],
+        target_under_test = hub,
+    )
+    for hub in [
+        "both_plain",
+        "wasi",
+        "wasip1",
+    ]
+]
+
+[
+    wasip1_deps_test(
+        name = hub + "_plain_test",
+        crates = ["cfg-if"] + crates,
+        target_under_test = hub,
+    )
+    for hub, crates in [
+        (
+            "both_plain",
+            [
+                "itoa",
+                "scopeguard",
+            ],
+        ),
+        (
+            "wasi",
+            ["scopeguard"],
+        ),
+        (
+            "wasip1",
+            ["itoa"],
+        ),
+    ]
+]
+
+[
+    wasip1_threads_deps_test(
+        name = hub + "_threads_test",
+        crates = ["cfg-if"],
         target_under_test = hub,
     )
     for hub in [
         "wasi",
         "wasip1",
-    ]
-    for name, test_rule, crates in [
-        (
-            "linux",
-            linux_deps_test,
-            ["memchr"],
-        ),
-        (
-            "plain",
-            wasip1_deps_test,
-            [
-                "cfg-if",
-                "itoa",
-            ],
-        ),
-        (
-            "threads",
-            wasip1_threads_deps_test,
-            ["cfg-if"],
-        ),
     ]
 ]
 
@@ -97,12 +120,18 @@ wasip2_deps_test(
     target_under_test = "wasip1",
 )
 
-# This hub does not resolve for Preview 2, which must not get the Preview 1 crates.
-wasip2_deps_test(
-    name = "wasi_preview_2_test",
-    crates = [],
-    target_under_test = "wasi",
-)
+# These hubs do not resolve for Preview 2, which must not get the Preview 1 crates.
+[
+    wasip2_deps_test(
+        name = hub + "_preview_2_test",
+        crates = [],
+        target_under_test = hub,
+    )
+    for hub in [
+        "both_plain",
+        "wasi",
+    ]
+]
 
 test_suite(
     name = "tests",

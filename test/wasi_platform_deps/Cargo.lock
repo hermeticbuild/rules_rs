@@ -22,6 +22,10 @@ name = "helper"
 version = "0.1.0"
 
 [[package]]
+name = "info"
+version = "0.1.0"
+
+[[package]]
 name = "p1_env"
 version = "0.1.0"
 
@@ -40,6 +44,7 @@ dependencies = [
  "consumer",
  "empty_env",
  "helper",
+ "info",
  "p1_env",
  "p2_env",
  "single",

@@ -204,12 +204,6 @@ def rust_crate(
         )
 
     if has_lib:
-        # Legacy labels can be the same for several triples.
-        features_by_label = {}
-        for triple, features in conditional_crate_features.items():
-            label = platform_label(triple, use_legacy_rules_rust_platforms, triples)
-            features_by_label.setdefault(label, set()).update(features)
-
         kwargs = dict(
             name = name,
             crate_name = crate_name,
@@ -220,7 +214,7 @@ def rust_crate(
             deps = deps,
             data = data,
             crate_features = crate_features + select(
-                {label: sorted(features) for label, features in features_by_label.items()} |
+                {platform_label(k, use_legacy_rules_rust_platforms, triples): v for k, v in conditional_crate_features.items()} |
                 {"//conditions:default": []},
             ),
             crate_root = crate_root,

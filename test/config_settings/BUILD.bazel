@@ -1,0 +1,21 @@
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@rules_rs//rs/platforms/config:declare_config_settings.bzl", "declare_config_settings")
+
+# A package can declare the settings in several calls, if their targets differ.
+declare_config_settings(targets = ["x86_64-unknown-linux-gnu"])
+
+declare_config_settings(targets = ["aarch64-apple-darwin"])
+
+filegroup(
+    name = "selected",
+    srcs = select({
+        ":aarch64-apple-darwin": ["BUILD.bazel"],
+        ":x86_64-unknown-linux-gnu": ["BUILD.bazel"],
+        "//conditions:default": ["BUILD.bazel"],
+    }),
+)
+
+build_test(
+    name = "repeated_declare_config_settings_test",
+    targets = [":selected"],
+)

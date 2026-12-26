@@ -1,6 +1,6 @@
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
 load(":cargo_workspace_graph.bzl", "cargo_platforms", "cargo_toml_dependencies", "cargo_toml_fact", "locked_dependency_versions", "new_feature_resolutions", "resolve_cargo_workspace_members", "resolve_package_facts", "select_dependency_version", "split_lockfile_packages", "workspace_dep_data")
-load(":repository_utils.bzl", "render_select")
+load(":repository_utils.bzl", "render_select", "render_select_build_script_env")
 load(":resolver.bzl", "resolve")
 load(":select_utils.bzl", "platform_label")
 
@@ -614,6 +614,26 @@ def _legacy_wasip1_labels_are_unambiguous_impl(ctx):
     _, rendered = render_select([], {"wasm32-wasi": ["//:a"], "wasm32-wasip1": ["//:b"], "wasm32-wasip1-threads": []}, True, triples)
     asserts.equals(env, 1, rendered.count(str(Label("//rs/platforms/config:wasm32-wasip1")) + '"'))
     asserts.true(env, '["//:a", "//:b"]' in rendered)
+
+    # The plain names are ambiguous with each other too, without the threaded triple.
+    triples = [linux, "wasm32-wasi", "wasm32-wasip1", "wasm32-wasip2"]
+    plain_label = "@rules_rust//rust/platform:wasm32-wasip1"
+    data = _wasi_dep_data(triples, targets, use_legacy_rules_rust_platforms = True)
+    asserts.equals(env, {
+        plain_label: ["//:helper", "//:single", "//:single_wasi"],
+        "@rules_rust//rust/platform:wasm32-wasip2": ["//:helper"],
+        "@rules_rust//rust/platform:x86_64-unknown-linux-gnu": ["//:linux_only"],
+    }, data["deps_by_platform"])
+    _, rendered = render_select([], {linux: [], "wasm32-wasi": ["//:a"], "wasm32-wasip1": ["//:b"]}, True, triples)
+    asserts.equals(env, 1, rendered.count(plain_label + '"'))
+    asserts.true(env, '["//:a", "//:b"]' in rendered)
+    asserts.false(env, "wasm32-wasi\"" in rendered)
+    rendered = render_select_build_script_env({"wasm32-wasi": '{"A": "1"}', "wasm32-wasip1": '{"B": "2"}'}, True, triples)
+    asserts.true(env, '"%s": {"A": "1"} | {"B": "2"}' % plain_label in rendered)
+
+    # The rules_rs settings do not match wasm32-wasi and wasm32-wasip1 alike.
+    _, rendered = render_select([], {linux: [], "wasm32-wasi": ["//:a"], "wasm32-wasip1": ["//:b"]}, False, triples)
+    asserts.true(env, str(Label("//rs/platforms/config:wasm32-wasip1")) + '": ["//:b"]' in rendered)
 
     # One triple alone is not ambiguous, so it keeps the rules_rust setting.
     for triple, deps in [("wasm32-wasi", ["//:helper", "//:single_wasi"]), ("wasm32-wasip1", ["//:helper", "//:single"]), ("wasm32-wasip1-threads", ["//:helper"])]:

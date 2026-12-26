@@ -51,6 +51,10 @@ def wasi_platform_deps_test(name = "wasi_platform_deps_test"):
         ("wasi_platform_deps", "@rules_rs//rs/platforms:wasm32-wasip1", []),
         ("wasi_platform_deps", "@rules_rs//rs/platforms:wasm32-wasip1-threads", []),
         ("wasi_platform_deps", "@rules_rs//rs/platforms:wasm32-wasip2", []),
+        ("wasi_platform_deps_both_plain", ":legacy_wasip1", []),
+        ("wasi_platform_deps_both_plain", "@rules_rs//rs/platforms:wasm32-wasip2", []),
+        ("wasi_platform_deps_both_plain_and_threads", ":legacy_wasip1", []),
+        ("wasi_platform_deps_both_plain_and_threads", "@rules_rs//rs/platforms:wasm32-wasip1-threads", []),
         ("wasi_platform_deps_legacy", ":legacy_wasip1", []),
         ("wasi_platform_deps_legacy", "@rules_rs//rs/platforms:wasm32-wasip1-threads", []),
         ("wasi_platform_deps_nightly_2024_06_12", ":legacy_wasip1", ["@legacy_rust_1_80_toolchains//:all"]),
@@ -64,6 +68,17 @@ def wasi_platform_deps_test(name = "wasi_platform_deps_test"):
             crate = "@%s//consumer-0.1.0" % hub,
             extra_toolchains = extra_toolchains,
             platform = platform,
+            tags = ["manual"],
+        )
+        targets.append(target)
+
+    # The build script of this crate must get the features that the library gets.
+    for hub in ["wasi_platform_deps_both_plain", "wasi_platform_deps_both_plain_and_threads"]:
+        target = hub + "_build_script"
+        _wasi_build(
+            name = target,
+            crate = "@%s//info-0.1.0" % hub,
+            platform = ":legacy_wasip1",
             tags = ["manual"],
         )
         targets.append(target)

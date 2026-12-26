@@ -217,26 +217,93 @@ use_repo(crate, "external_path_dependency")
         platform_triples = [
             "aarch64-unknown-linux-gnu",
             "x86_64-unknown-linux-gnu",
-            preview_1_triple,
-            "wasm32-wasip1-threads",
             "wasm32-wasip2",
-        ],
+        ] + preview_1_triples,
         rust_version = rust_version,
         use_legacy_rules_rust_platforms = use_legacy_rules_rust_platforms,
     )
-    for name, preview_1_triple, rust_version, use_legacy_rules_rust_platforms in [
-        ("wasi_platform_deps", "wasm32-wasip1", "", False),
-        ("wasi_platform_deps_legacy", "wasm32-wasip1", "", True),
-        ("wasi_platform_deps_nightly_2024_06_12", "wasm32-wasip1", "nightly/2024-06-12", True),
-        ("wasi_platform_deps_rust_1_80", "wasm32-wasip1", "1.80.1", True),
-        ("wasi_platform_deps_wasi_rust_1_80", "wasm32-wasi", "1.80.1", True),
-        ("wasi_platform_deps_wasi_rust_1_81", "wasm32-wasi", "1.81.0", True),
+    for name, preview_1_triples, rust_version, use_legacy_rules_rust_platforms in [
+        (
+            "wasi_platform_deps",
+            [
+                "wasm32-wasip1",
+                "wasm32-wasip1-threads",
+            ],
+            "",
+            False,
+        ),
+        (
+            "wasi_platform_deps_both_plain",
+            [
+                "wasm32-wasi",
+                "wasm32-wasip1",
+            ],
+            "",
+            True,
+        ),
+        (
+            "wasi_platform_deps_both_plain_and_threads",
+            [
+                "wasm32-wasi",
+                "wasm32-wasip1",
+                "wasm32-wasip1-threads",
+            ],
+            "",
+            True,
+        ),
+        (
+            "wasi_platform_deps_legacy",
+            [
+                "wasm32-wasip1",
+                "wasm32-wasip1-threads",
+            ],
+            "",
+            True,
+        ),
+        (
+            "wasi_platform_deps_nightly_2024_06_12",
+            [
+                "wasm32-wasip1",
+                "wasm32-wasip1-threads",
+            ],
+            "nightly/2024-06-12",
+            True,
+        ),
+        (
+            "wasi_platform_deps_rust_1_80",
+            [
+                "wasm32-wasip1",
+                "wasm32-wasip1-threads",
+            ],
+            "1.80.1",
+            True,
+        ),
+        (
+            "wasi_platform_deps_wasi_rust_1_80",
+            [
+                "wasm32-wasi",
+                "wasm32-wasip1-threads",
+            ],
+            "1.80.1",
+            True,
+        ),
+        (
+            "wasi_platform_deps_wasi_rust_1_81",
+            [
+                "wasm32-wasi",
+                "wasm32-wasip1-threads",
+            ],
+            "1.81.0",
+            True,
+        ),
     ]
 ]
 
 use_repo(
     crate,
     "wasi_platform_deps",
+    "wasi_platform_deps_both_plain",
+    "wasi_platform_deps_both_plain_and_threads",
     "wasi_platform_deps_legacy",
     "wasi_platform_deps_nightly_2024_06_12",
     "wasi_platform_deps_rust_1_80",

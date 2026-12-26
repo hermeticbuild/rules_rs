@@ -1,0 +1,11 @@
+[package]
+name = "info"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+
+[lib]
+
+[features]
+new-name = []
+old-name = []
