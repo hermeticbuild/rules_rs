@@ -276,7 +276,6 @@ def declare_rustc_toolchains(
             ("uefi", True, uefi_kwargs),
         ]:
             bootstrap_suffix = "_bootstrap" if bootstrapping else ""
-            bootstrap_setting = "@rules_rust//rust/private:" + ("bootstrapping" if bootstrapping else "bootstrapped")
             toolchain_suffix = "" if target_kind == "non_bpf" else "_" + target_kind
             toolchain_name = rust_toolchain_name + toolchain_suffix + bootstrap_suffix
             rust_toolchain(
@@ -298,9 +297,8 @@ def declare_rustc_toolchains(
                 exec_compatible_with = exec_compatible_with,
                 target_settings = target_settings + [
                     "@rules_rs//rs/toolchains:" + target_kind + "_targets",
-                    bootstrap_setting,
                 ],
                 toolchain = toolchain_name,
-                toolchain_type = "@rules_rust//rust:toolchain_type",
+                toolchain_type = "@rules_rust//rust:" + ("bootstrap_toolchain_type" if bootstrapping else "toolchain_type"),
                 visibility = ["//visibility:public"],
             )
