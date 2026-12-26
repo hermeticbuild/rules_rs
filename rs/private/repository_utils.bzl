@@ -29,16 +29,22 @@ def render_select(non_platform_items, platform_items, use_legacy_rules_rust_plat
     if not branches:
         return common_items, ""
 
-    branches = [(platform_label(k, use_legacy_rules_rust_platforms, platform_triples), repr(v)) for k, v in branches.items()]
+    # Legacy labels can be the same for several triples.
+    items_by_label = {}
+    for triple, items in branches.items():
+        label = platform_label(triple, use_legacy_rules_rust_platforms, platform_triples)
+        items_by_label.setdefault(label, set()).update(items)
+
+    branches = [(label, repr(sorted(items))) for label, items in items_by_label.items()]
     branches.append(("//conditions:default", "[],"))
 
     return common_items, _format_branches(branches)
 
 def render_select_build_script_env(platform_items, use_legacy_rules_rust_platforms, platform_triples):
-    branches = [
-        (platform_label(triple, use_legacy_rules_rust_platforms, platform_triples), items)
+    branches = {
+        platform_label(triple, use_legacy_rules_rust_platforms, platform_triples): items
         for triple, items in platform_items.items()
-    ]
+    }.items()
 
     if not branches:
         return ""

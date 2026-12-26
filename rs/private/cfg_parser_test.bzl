@@ -333,17 +333,22 @@ def _wasi_triple_test_impl(ctx):
             "wasm": True,
         })
 
-    # rustc reported an empty target_env for Preview 1 until 1.81.
+    # `rustc --print cfg` output. Preview 1 had an empty target_env until 1.81.
     for rust_version, target_env in [
         ("1.78.0", ""),
         ("1.80.1", ""),
         ("1.81.0", "p1"),
         ("1.92.0", "p1"),
         ("nightly", "p1"),
+        ("nightly/2024-06-01", ""),
+        ("nightly/2024-06-12", ""),
+        ("nightly/2024-06-13", "p1"),
         ("nightly/2026-04-20", "p1"),
         ("beta", "p1"),
+        ("beta/2024-07-21", ""),
+        ("beta/2024-07-23", "p1"),
     ]:
-        for triple in ["wasm32-wasip1", "wasm32-wasip1-threads"]:
+        for triple in ["wasm32-wasi", "wasm32-wasip1", "wasm32-wasip1-threads"]:
             attrs = triple_to_cfg_attrs(triple, rust_version)
             asserts.equals(env, target_env, attrs["target_env"], "%s with Rust %s" % (triple, rust_version))
             asserts.equals(env, "wasi", attrs["target_os"])

@@ -53,7 +53,10 @@ def wasi_platform_deps_test(name = "wasi_platform_deps_test"):
         ("wasi_platform_deps", "@rules_rs//rs/platforms:wasm32-wasip2", []),
         ("wasi_platform_deps_legacy", ":legacy_wasip1", []),
         ("wasi_platform_deps_legacy", "@rules_rs//rs/platforms:wasm32-wasip1-threads", []),
+        ("wasi_platform_deps_nightly_2024_06_12", ":legacy_wasip1", ["@legacy_rust_1_80_toolchains//:all"]),
         ("wasi_platform_deps_rust_1_80", ":legacy_wasip1", ["@legacy_rust_1_80_toolchains//:all"]),
+        ("wasi_platform_deps_wasi_rust_1_80", ":legacy_wasip1", ["@legacy_rust_1_80_toolchains//:all"]),
+        ("wasi_platform_deps_wasi_rust_1_81", ":legacy_wasip1", []),
     ]:
         target = "%s_%s" % (hub, platform.rpartition(":")[2])
         _wasi_build(

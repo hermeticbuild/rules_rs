@@ -217,21 +217,39 @@ use_repo(crate, "external_path_dependency")
         platform_triples = [
             "aarch64-unknown-linux-gnu",
             "x86_64-unknown-linux-gnu",
-            "wasm32-wasip1",
+            preview_1_triple,
             "wasm32-wasip1-threads",
             "wasm32-wasip2",
         ],
         rust_version = rust_version,
         use_legacy_rules_rust_platforms = use_legacy_rules_rust_platforms,
     )
-    for name, rust_version, use_legacy_rules_rust_platforms in [
-        ("wasi_platform_deps", "", False),
-        ("wasi_platform_deps_legacy", "", True),
-        ("wasi_platform_deps_rust_1_80", "1.80.1", True),
+    for name, preview_1_triple, rust_version, use_legacy_rules_rust_platforms in [
+        ("wasi_platform_deps", "wasm32-wasip1", "", False),
+        ("wasi_platform_deps_legacy", "wasm32-wasip1", "", True),
+        ("wasi_platform_deps_nightly_2024_06_12", "wasm32-wasip1", "nightly/2024-06-12", True),
+        ("wasi_platform_deps_rust_1_80", "wasm32-wasip1", "1.80.1", True),
+        ("wasi_platform_deps_wasi_rust_1_80", "wasm32-wasi", "1.80.1", True),
+        ("wasi_platform_deps_wasi_rust_1_81", "wasm32-wasi", "1.81.0", True),
     ]
 ]
 
-use_repo(crate, "wasi_platform_deps", "wasi_platform_deps_legacy", "wasi_platform_deps_rust_1_80")
+use_repo(
+    crate,
+    "wasi_platform_deps",
+    "wasi_platform_deps_legacy",
+    "wasi_platform_deps_nightly_2024_06_12",
+    "wasi_platform_deps_rust_1_80",
+    "wasi_platform_deps_wasi_rust_1_80",
+    "wasi_platform_deps_wasi_rust_1_81",
+)
+
+# A consumer with its own copy of rules_rust and another name for rules_rs.
+bazel_dep(name = "wasi_legacy_consumer", version = "0.0.0")
+local_path_override(
+    module_name = "wasi_legacy_consumer",
+    path = "wasi_legacy_consumer",
+)
 
 # Rust 1.80 is the last release with an empty target_env for WASI Preview 1.
 # Only wasi_platform_deps_test uses this toolchain.

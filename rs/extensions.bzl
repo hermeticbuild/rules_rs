@@ -27,6 +27,7 @@ load("//rs/private:lint_flags.bzl", "cargo_toml_lint_flags", "workspace_cargo_to
 load("//rs/private:registry_config_repository.bzl", "registry_config_repository")
 load("//rs/private:registry_utils.bzl", "CRATES_IO_REGISTRY", "registry_config_repo_name", "resolve_registry_source")
 load("//rs/private:repository_utils.bzl", "render_select", "spoke_repo_name")
+load("//rs/private:select_utils.bzl", "consumer_platform_label")
 load("//rs/private:visibility.bzl", "visibility_with_internal_access")
 
 def _git_repo_remote_name(remote):
@@ -599,10 +600,11 @@ filegroup(
         use_legacy_rules_rust_platforms = use_legacy_rules_rust_platforms,
         lint_configs = lint_configs,
     )
-    _write_package_data(files, dep_data, sorted(resolved_platforms), hub_name)
+    consumer_platforms = set([consumer_platform_label(triple, use_legacy_rules_rust_platforms, platform_triples) for triple in platform_triples])
+    _write_package_data(files, dep_data, sorted(consumer_platforms), hub_name)
     if not cfg.incompatible_no_root_crate_data:
         files["data.bzl"] = render_dep_data(dep_data)
-        files["defs.bzl"] = _render_root_defs(resolved_platforms, hub_name)
+        files["defs.bzl"] = _render_root_defs(consumer_platforms, hub_name)
 
     _hub_repo(name = hub_name, contents = files)
 
@@ -965,6 +967,7 @@ _from_cargo = tag_class(
         "rust_version": attr.string(
             doc = "The Rust release that builds this closure, e.g. `1.80.1`. Set this for releases older than 1.81, " +
                   "which report an empty `target_env` for `wasm32-wasip1` and `wasm32-wasip1-threads` instead of `p1`. " +
+                  "Dated channels such as `nightly/2024-06-12` also work. " +
                   "It selects the `cfg` values used to resolve dependencies, not the toolchain. Defaults to current Rust.",
         ),
         "use_legacy_rules_rust_platforms": attr.bool(

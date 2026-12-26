@@ -210,12 +210,24 @@ _WASI_ENVS = {
     "wasip2": "p2",
 }
 
+# The first dated toolchains with https://github.com/rust-lang/rust/pull/126345.
+_FIRST_P1_ENV_DATES = {
+    "beta": "2024-07-23",
+    "nightly": "2024-06-13",
+}
+
 def _wasi_env(wasi_os, rust_version):
-    # Rust 1.81 changed target_env from "" to "p1" for the Preview 1 targets.
-    # Channel names such as nightly have the current value.
-    if wasi_os == "wasip1" and rust_version[:1].isdigit() and parse_full_version(rust_version)[:2] < (1, 81):
-        return ""
-    return _WASI_ENVS[wasi_os]
+    if wasi_os == "wasip2" or not rust_version:
+        return _WASI_ENVS[wasi_os]
+
+    # Rust 1.81 changed target_env from "" to "p1" for the Preview 1 targets,
+    # including wasm32-wasi, the old name of wasm32-wasip1.
+    channel, _, date = rust_version.partition("/")
+    if channel in _FIRST_P1_ENV_DATES:
+        has_p1_env = not date or date >= _FIRST_P1_ENV_DATES[channel]
+    else:
+        has_p1_env = parse_full_version(rust_version)[:2] >= (1, 81)
+    return "p1" if has_p1_env else ""
 
 def _split_triple(triple, rust_version):
     """Splits a triple into (arch, vendor, os, env, abi) for cfg evaluation.

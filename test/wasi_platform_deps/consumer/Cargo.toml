@@ -12,6 +12,9 @@ helper = { path = "../helper" }
 [target.wasm32-wasip1.dependencies]
 single = { path = "../single" }
 
+[target.wasm32-wasi.dependencies]
+single = { path = "../single" }
+
 [target.'cfg(all(target_os = "wasi", target_env = ""))'.dependencies]
 empty_env = { path = "../empty_env" }
 

@@ -1,6 +1,8 @@
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
 load(":cargo_workspace_graph.bzl", "cargo_platforms", "cargo_toml_dependencies", "cargo_toml_fact", "locked_dependency_versions", "new_feature_resolutions", "resolve_cargo_workspace_members", "resolve_package_facts", "select_dependency_version", "split_lockfile_packages", "workspace_dep_data")
+load(":repository_utils.bzl", "render_select")
 load(":resolver.bzl", "resolve")
+load(":select_utils.bzl", "platform_label")
 
 def _select_dependency_version_uses_package_name_impl(ctx):
     env = unittest.begin(ctx)
@@ -563,7 +565,7 @@ def _wasip1_target_env_follows_rust_version_impl(ctx):
     }
     for rust_version, dep in [("1.80.1", "//:empty_env"), ("1.81.0", "//:p1_env"), ("", "//:p1_env")]:
         data = _wasi_dep_data([linux, "wasm32-wasip1"], targets, rust_version = rust_version)
-        asserts.equals(env, {"@rules_rs//rs/platforms/config:wasm32-wasip1": [dep]}, data["deps_by_platform"])
+        asserts.equals(env, {str(Label("//rs/platforms/config:wasm32-wasip1")): [dep]}, data["deps_by_platform"])
     return unittest.end(env)
 
 wasip1_target_env_follows_rust_version_test = unittest.make(_wasip1_target_env_follows_rust_version_impl)
@@ -575,18 +577,46 @@ def _legacy_wasip1_labels_are_unambiguous_impl(ctx):
         "helper": 'cfg(any(target_os = "none", target_os = "wasi"))',
         "linux_only": 'cfg(target_os = "linux")',
         "single": "wasm32-wasip1",
+        "single_wasi": "wasm32-wasi",
     }
 
     # Both triples need settings that test for threads, because the rules_rust ones are identical.
-    data = _wasi_dep_data([linux, "wasm32-wasip1", "wasm32-wasip1-threads"], targets, use_legacy_rules_rust_platforms = True)
-    asserts.equals(env, {
-        "@rules_rs//rs/platforms/config:wasm32-wasip1": ["//:helper", "//:single"],
-        "@rules_rs//rs/platforms/config:wasm32-wasip1-threads": ["//:helper"],
-        "@rules_rust//rust/platform:x86_64-unknown-linux-gnu": ["//:linux_only"],
-    }, data["deps_by_platform"])
+    # wasm32-wasi is another name for wasm32-wasip1. The labels of rules_rs must be canonical,
+    # because the consumer can give the module another name.
+    for plain_triples, plain_deps in [
+        (["wasm32-wasip1"], ["//:helper", "//:single"]),
+        (["wasm32-wasi"], ["//:helper", "//:single_wasi"]),
+        (["wasm32-wasi", "wasm32-wasip1"], ["//:helper", "//:single", "//:single_wasi"]),
+    ]:
+        triples = [linux] + plain_triples + ["wasm32-wasip1-threads"]
+        data = _wasi_dep_data(triples, targets, use_legacy_rules_rust_platforms = True)
+        asserts.equals(env, {
+            str(Label("//rs/platforms/config:wasm32-wasi-fallback")): plain_deps,
+            str(Label("//rs/platforms/config:wasm32-wasip1-threads")): ["//:helper"],
+            "@rules_rust//rust/platform:wasm32-wasip2": [],
+            "@rules_rust//rust/platform:x86_64-unknown-linux-gnu": ["//:linux_only"],
+        }, data["deps_by_platform"])
+
+        # The threaded target must not use the plain branch when it has no items itself.
+        data = _wasi_dep_data(triples, {"single": plain_triples[0]}, use_legacy_rules_rust_platforms = True)
+        asserts.equals(env, {
+            str(Label("//rs/platforms/config:wasm32-wasi-fallback")): ["//:single"],
+            str(Label("//rs/platforms/config:wasm32-wasip1-threads")): [],
+            "@rules_rust//rust/platform:wasm32-wasip2": [],
+        }, data["deps_by_platform"])
+
+        # Generated repositories use the same rules_rust as rules_rs.
+        for triple in plain_triples:
+            asserts.equals(env, str(Label("//rs/platforms/config:wasm32-wasip1")), platform_label(triple, True, triples))
+
+    # Two triples with one label must not render a dict with duplicate keys.
+    triples = ["wasm32-wasi", "wasm32-wasip1", "wasm32-wasip1-threads"]
+    _, rendered = render_select([], {"wasm32-wasi": ["//:a"], "wasm32-wasip1": ["//:b"], "wasm32-wasip1-threads": []}, True, triples)
+    asserts.equals(env, 1, rendered.count(str(Label("//rs/platforms/config:wasm32-wasip1")) + '"'))
+    asserts.true(env, '["//:a", "//:b"]' in rendered)
 
     # One triple alone is not ambiguous, so it keeps the rules_rust setting.
-    for triple, deps in [("wasm32-wasip1", ["//:helper", "//:single"]), ("wasm32-wasip1-threads", ["//:helper"])]:
+    for triple, deps in [("wasm32-wasi", ["//:helper", "//:single_wasi"]), ("wasm32-wasip1", ["//:helper", "//:single"]), ("wasm32-wasip1-threads", ["//:helper"])]:
         data = _wasi_dep_data([linux, triple, "wasm32-wasip2"], targets, use_legacy_rules_rust_platforms = True)
         asserts.equals(env, {
             "@rules_rust//rust/platform:" + triple: deps,

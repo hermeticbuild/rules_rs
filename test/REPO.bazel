@@ -1,3 +1,4 @@
 ignore_directories([
     "bazel-**/*",
+    "wasi_legacy_consumer",
 ])

@@ -1,0 +1,110 @@
+load("@wasi_legacy_consumer_wasi//wasi_legacy_consumer:data.bzl", wasi_deps = "all_crate_deps")
+load("@wasi_legacy_consumer_wasip1//wasi_legacy_consumer:data.bzl", wasip1_deps = "all_crate_deps")
+load(":deps_test.bzl", "linux_deps_test", "wasip1_deps_test", "wasip1_threads_deps_test", "wasip2_deps_test")
+
+platform(
+    name = "wasip1_threads",
+    constraint_values = ["@my_rs//rs/platforms/constraints:wasm_threads_on"],
+    parents = ["@rules_rust//rust/platform:wasip1"],
+)
+
+[
+    filegroup(
+        name = name,
+        srcs = deps,
+        tags = ["manual"],
+    )
+    for name, deps in [
+        (
+            "wasi",
+            wasi_deps(),
+        ),
+        (
+            "wasi_dev",
+            wasi_deps(normal_dev = True),
+        ),
+        (
+            "wasip1",
+            wasip1_deps(),
+        ),
+        (
+            "wasip1_dev",
+            wasip1_deps(normal_dev = True),
+        ),
+    ]
+]
+
+[
+    test_rule(
+        name = "%s_%s_test" % (hub, name),
+        crates = crates,
+        target_under_test = hub,
+    )
+    for hub in [
+        "wasi",
+        "wasip1",
+    ]
+    for name, test_rule, crates in [
+        (
+            "linux",
+            linux_deps_test,
+            ["memchr"],
+        ),
+        (
+            "plain",
+            wasip1_deps_test,
+            [
+                "cfg-if",
+                "itoa",
+            ],
+        ),
+        (
+            "threads",
+            wasip1_threads_deps_test,
+            ["cfg-if"],
+        ),
+    ]
+]
+
+[
+    test_rule(
+        name = "%s_%s_test" % (hub, name),
+        crates = crates,
+        target_under_test = hub,
+    )
+    for hub in [
+        "wasi_dev",
+        "wasip1_dev",
+    ]
+    for name, test_rule, crates in [
+        ("linux", linux_deps_test, []),
+        (
+            "plain",
+            wasip1_deps_test,
+            ["ryu"],
+        ),
+        ("threads", wasip1_threads_deps_test, []),
+        ("preview_2", wasip2_deps_test, []),
+    ]
+]
+
+wasip2_deps_test(
+    name = "wasip1_preview_2_test",
+    crates = [
+        "cfg-if",
+        "scopeguard",
+    ],
+    target_under_test = "wasip1",
+)
+
+# This hub does not resolve for Preview 2, which must not get the Preview 1 crates.
+wasip2_deps_test(
+    name = "wasi_preview_2_test",
+    crates = [],
+    target_under_test = "wasi",
+)
+
+test_suite(
+    name = "tests",
+    visibility = ["//visibility:public"],
+)

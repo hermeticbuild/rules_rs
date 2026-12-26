@@ -1,7 +1,7 @@
 load("@bazel_skylib//lib:paths.bzl", "paths")
 load("//rs/private:cfg_parser.bzl", "cfg_matches_expr_for_cfg_attrs", "triple_to_cfg_attrs")
 load("//rs/private:resolver.bzl", "resolve")
-load("//rs/private:select_utils.bzl", "compute_select", _platform_label = "platform_label")
+load("//rs/private:select_utils.bzl", "compute_select", "consumer_platform_label", _platform_label = "platform_label")
 load("//rs/private:semver.bzl", "select_matching_version")
 
 platform_label = _platform_label
@@ -25,7 +25,7 @@ def exclude_deps_from_features(features):
 def shared_and_per_platform(platform_items, use_legacy_rules_rust_platforms):
     by_platform = {}
     for triple, items in platform_items.items():
-        platform = platform_label(triple, use_legacy_rules_rust_platforms, platform_items.keys())
+        platform = consumer_platform_label(triple, use_legacy_rules_rust_platforms, platform_items)
         by_platform.setdefault(platform, set()).update(items)
 
     items, per_platform = compute_select([], by_platform)
