@@ -518,6 +518,8 @@ crate.from_cargo(
 use_repo(crate, "crates")
 ```
 
+If the toolchain is older than Rust 1.81, also set `rust_version` on `crate.from_cargo(...)`, for example `rust_version = "1.80.1"`. Before 1.81, rustc reported an empty `target_env` for `wasm32-wasip1` and `wasm32-wasip1-threads`; it now reports `p1`. `rust_version` makes `cfg(target_env = ...)` dependencies match your compiler. It does not select a toolchain.
+
 </details>
 
 <details>
@@ -549,7 +551,7 @@ The Linux exec toolchains are GNU-flavored. When targeting musl, also include th
 
 ARM soft-float (`*eabi`) and hard-float (`*eabihf`) triples — and the `aarch64-unknown-none` / `aarch64-unknown-none-softfloat` pair — share the same CPU and OS constraints, so they are disambiguated by an explicit float-ABI constraint. Bare ARM platforms default to **hard-float** (`@rules_rs//rs/platforms/constraints:hardfloat`), the conventional Linux ARM ABI (armhf) and bare-metal default. To target a soft-float triple from a custom platform, add `@rules_rs//rs/platforms/constraints:softfloat` to its `constraint_values`. The `rules_rs`-published platforms (e.g. `@rules_rs//rs/platforms:arm-unknown-linux-musleabi`) already carry the correct value.
 
-Similarly, `wasm32-wasip1` and `wasm32-wasip1-threads` are disambiguated by a WebAssembly threads constraint that defaults to threads-off (`@rules_rs//rs/platforms/constraints:wasm_threads_off`); the threaded variant opts in with `@rules_rs//rs/platforms/constraints:wasm_threads_on`.
+Similarly, `wasm32-wasip1` and `wasm32-wasip1-threads` are disambiguated by a WebAssembly threads constraint that defaults to threads-off (`@rules_rs//rs/platforms/constraints:wasm_threads_off`); the threaded variant opts in with `@rules_rs//rs/platforms/constraints:wasm_threads_on`. The legacy `rules_rust` platform labels cannot tell these two triples apart. When both are in `platform_triples`, `use_legacy_rules_rust_platforms = True` therefore still uses the `rules_rs` labels for this pair, and a custom threaded platform must set `wasm_threads_on`.
 
 The QNX 7.1 (`*-nto-qnx710`) and 8.0 (`*-nto-qnx800`) targets are disambiguated by `@rules_rs//rs/platforms/constraints:qnx_version`. Custom QNX platforms default to 7.1; add `@rules_rs//rs/platforms/constraints:qnx800` to target 8.0. The published triple platforms already include the appropriate constraint. These target names are supported by Rust 1.89; building for QNX also requires a compatible Rust toolchain and QNX SDK.
 

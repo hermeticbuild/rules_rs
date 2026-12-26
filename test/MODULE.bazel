@@ -207,6 +207,42 @@ crate.from_cargo(
 )
 use_repo(crate, "external_path_dependency")
 
+[
+    crate.from_cargo(
+        name = name,
+        cargo_lock = "//:wasi_platform_deps/Cargo.lock",
+        cargo_toml = "//:wasi_platform_deps/Cargo.toml",
+        incompatible_no_root_alias_targets = True,
+        incompatible_no_root_crate_data = True,
+        platform_triples = [
+            "aarch64-unknown-linux-gnu",
+            "x86_64-unknown-linux-gnu",
+            "wasm32-wasip1",
+            "wasm32-wasip1-threads",
+            "wasm32-wasip2",
+        ],
+        rust_version = rust_version,
+        use_legacy_rules_rust_platforms = use_legacy_rules_rust_platforms,
+    )
+    for name, rust_version, use_legacy_rules_rust_platforms in [
+        ("wasi_platform_deps", "", False),
+        ("wasi_platform_deps_legacy", "", True),
+        ("wasi_platform_deps_rust_1_80", "1.80.1", True),
+    ]
+]
+
+use_repo(crate, "wasi_platform_deps", "wasi_platform_deps_legacy", "wasi_platform_deps_rust_1_80")
+
+# Rust 1.80 is the last release with an empty target_env for WASI Preview 1.
+# Only wasi_platform_deps_test uses this toolchain.
+legacy_rust = use_extension("@rules_rs//rs:rules_rust_reexported_extensions.bzl", "rust")
+legacy_rust.toolchain(
+    edition = "2021",
+    extra_target_triples = ["wasm32-wasip1"],
+    versions = ["1.80.1"],
+)
+use_repo(legacy_rust, legacy_rust_1_80_toolchains = "rust_toolchains")
+
 # Workspace member whose Cargo.toml lives at the bazel workspace root.
 crate.from_cargo(
     name = "root_package",

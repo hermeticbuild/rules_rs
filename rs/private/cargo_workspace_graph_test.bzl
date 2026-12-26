@@ -1,5 +1,5 @@
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load(":cargo_workspace_graph.bzl", "cargo_platforms", "cargo_toml_dependencies", "cargo_toml_fact", "locked_dependency_versions", "new_feature_resolutions", "resolve_cargo_workspace_members", "resolve_package_facts", "select_dependency_version", "split_lockfile_packages")
+load(":cargo_workspace_graph.bzl", "cargo_platforms", "cargo_toml_dependencies", "cargo_toml_fact", "locked_dependency_versions", "new_feature_resolutions", "resolve_cargo_workspace_members", "resolve_package_facts", "select_dependency_version", "split_lockfile_packages", "workspace_dep_data")
 load(":resolver.bzl", "resolve")
 
 def _select_dependency_version_uses_package_name_impl(ctx):
@@ -536,6 +536,67 @@ def _optional_dependency_features_impl(ctx):
 
 optional_dependency_features_test = unittest.make(_optional_dependency_features_impl)
 
+def _wasi_dep_data(triples, targets, use_legacy_rules_rust_platforms = False, rust_version = ""):
+    return workspace_dep_data(
+        cargo_metadata = {"packages": [{
+            "dependencies": [
+                {"bazel_target": "//:" + name, "kind": None, "name": name, "target": target}
+                for name, target in targets.items()
+            ],
+            "manifest_path": "/repo/Cargo.toml",
+            "name": "consumer",
+            "version": "1.0.0",
+        }]},
+        feature_resolutions_by_fq_crate = {},
+        platforms = cargo_platforms(triples, rust_version),
+        repo_root = "/repo",
+        use_legacy_rules_rust_platforms = use_legacy_rules_rust_platforms,
+        workspace_package = "",
+    )[""]
+
+def _wasip1_target_env_follows_rust_version_impl(ctx):
+    env = unittest.begin(ctx)
+    linux = "x86_64-unknown-linux-gnu"
+    targets = {
+        "empty_env": 'cfg(all(target_os = "wasi", target_env = ""))',
+        "p1_env": 'cfg(all(target_os = "wasi", target_env = "p1"))',
+    }
+    for rust_version, dep in [("1.80.1", "//:empty_env"), ("1.81.0", "//:p1_env"), ("", "//:p1_env")]:
+        data = _wasi_dep_data([linux, "wasm32-wasip1"], targets, rust_version = rust_version)
+        asserts.equals(env, {"@rules_rs//rs/platforms/config:wasm32-wasip1": [dep]}, data["deps_by_platform"])
+    return unittest.end(env)
+
+wasip1_target_env_follows_rust_version_test = unittest.make(_wasip1_target_env_follows_rust_version_impl)
+
+def _legacy_wasip1_labels_are_unambiguous_impl(ctx):
+    env = unittest.begin(ctx)
+    linux = "x86_64-unknown-linux-gnu"
+    targets = {
+        "helper": 'cfg(any(target_os = "none", target_os = "wasi"))',
+        "linux_only": 'cfg(target_os = "linux")',
+        "single": "wasm32-wasip1",
+    }
+
+    # Both triples need settings that test for threads, because the rules_rust ones are identical.
+    data = _wasi_dep_data([linux, "wasm32-wasip1", "wasm32-wasip1-threads"], targets, use_legacy_rules_rust_platforms = True)
+    asserts.equals(env, {
+        "@rules_rs//rs/platforms/config:wasm32-wasip1": ["//:helper", "//:single"],
+        "@rules_rs//rs/platforms/config:wasm32-wasip1-threads": ["//:helper"],
+        "@rules_rust//rust/platform:x86_64-unknown-linux-gnu": ["//:linux_only"],
+    }, data["deps_by_platform"])
+
+    # One triple alone is not ambiguous, so it keeps the rules_rust setting.
+    for triple, deps in [("wasm32-wasip1", ["//:helper", "//:single"]), ("wasm32-wasip1-threads", ["//:helper"])]:
+        data = _wasi_dep_data([linux, triple, "wasm32-wasip2"], targets, use_legacy_rules_rust_platforms = True)
+        asserts.equals(env, {
+            "@rules_rust//rust/platform:" + triple: deps,
+            "@rules_rust//rust/platform:wasm32-wasip2": ["//:helper"],
+            "@rules_rust//rust/platform:x86_64-unknown-linux-gnu": ["//:linux_only"],
+        }, data["deps_by_platform"])
+    return unittest.end(env)
+
+legacy_wasip1_labels_are_unambiguous_test = unittest.make(_legacy_wasip1_labels_are_unambiguous_impl)
+
 def cargo_workspace_graph_tests():
     return unittest.suite(
         "cargo_workspace_graph_tests",
@@ -553,4 +614,6 @@ def cargo_workspace_graph_tests():
         select_dependency_version_uses_req_for_duplicate_versions_test,
         split_lockfile_packages_finds_local_package_paths_test,
         optional_dependency_features_test,
+        wasip1_target_env_follows_rust_version_test,
+        legacy_wasip1_labels_are_unambiguous_test,
     )

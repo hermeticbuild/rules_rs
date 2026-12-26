@@ -17,7 +17,7 @@ def _format_branches(branches):
         ",\n        ".join(['"%s": %s' % branch for branch in branches])
     )
 
-def render_select(non_platform_items, platform_items, use_legacy_rules_rust_platforms):
+def render_select(non_platform_items, platform_items, use_legacy_rules_rust_platforms, platform_triples):
     non_platform_items = [str(item) for item in non_platform_items]
     platform_items = {
         platform: [str(item) for item in items]
@@ -29,14 +29,14 @@ def render_select(non_platform_items, platform_items, use_legacy_rules_rust_plat
     if not branches:
         return common_items, ""
 
-    branches = [(platform_label(k, use_legacy_rules_rust_platforms), repr(v)) for k, v in branches.items()]
+    branches = [(platform_label(k, use_legacy_rules_rust_platforms, platform_triples), repr(v)) for k, v in branches.items()]
     branches.append(("//conditions:default", "[],"))
 
     return common_items, _format_branches(branches)
 
-def render_select_build_script_env(platform_items, use_legacy_rules_rust_platforms):
+def render_select_build_script_env(platform_items, use_legacy_rules_rust_platforms, platform_triples):
     branches = [
-        (platform_label(triple, use_legacy_rules_rust_platforms), items)
+        (platform_label(triple, use_legacy_rules_rust_platforms, platform_triples), items)
         for triple, items in platform_items.items()
     ]
 
@@ -322,17 +322,20 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
         {platform: _exclude_deps_from_features(features) for platform, features in attr.crate_features_select.items()},
     )
     use_legacy_rules_rust_platforms = attr.use_legacy_rules_rust_platforms
-    build_deps, conditional_build_deps = render_select(attr.build_script_deps, attr.build_script_deps_select, use_legacy_rules_rust_platforms)
+
+    # Feature resolution records every platform triple, including those without features.
+    platform_triples = attr.crate_features_select.keys()
+    build_deps, conditional_build_deps = render_select(attr.build_script_deps, attr.build_script_deps_select, use_legacy_rules_rust_platforms, platform_triples)
     build_script_compile_data = [str(label) for label in getattr(attr, "build_script_compile_data", [])]
-    build_script_data, conditional_build_script_data = render_select(attr.build_script_data, attr.build_script_data_select, use_legacy_rules_rust_platforms)
-    build_script_tools, conditional_build_script_tools = render_select(attr.build_script_tools, attr.build_script_tools_select, use_legacy_rules_rust_platforms)
-    rustc_flags, conditional_rustc_flags = render_select(attr.rustc_flags, attr.rustc_flags_select, use_legacy_rules_rust_platforms)
-    deps, conditional_deps = render_select(attr.deps + bazel_metadata.get("deps", []), attr.deps_select, use_legacy_rules_rust_platforms)
-    link_deps, conditional_link_deps = render_select(getattr(attr, "link_deps", []), getattr(attr, "link_deps_select", {}), use_legacy_rules_rust_platforms)
-    target_compatible_with, conditional_target_compatible_with = render_select(getattr(attr, "target_compatible_with", []), getattr(attr, "target_compatible_with_select", {}), use_legacy_rules_rust_platforms)
+    build_script_data, conditional_build_script_data = render_select(attr.build_script_data, attr.build_script_data_select, use_legacy_rules_rust_platforms, platform_triples)
+    build_script_tools, conditional_build_script_tools = render_select(attr.build_script_tools, attr.build_script_tools_select, use_legacy_rules_rust_platforms, platform_triples)
+    rustc_flags, conditional_rustc_flags = render_select(attr.rustc_flags, attr.rustc_flags_select, use_legacy_rules_rust_platforms, platform_triples)
+    deps, conditional_deps = render_select(attr.deps + bazel_metadata.get("deps", []), attr.deps_select, use_legacy_rules_rust_platforms, platform_triples)
+    link_deps, conditional_link_deps = render_select(getattr(attr, "link_deps", []), getattr(attr, "link_deps_select", {}), use_legacy_rules_rust_platforms, platform_triples)
+    target_compatible_with, conditional_target_compatible_with = render_select(getattr(attr, "target_compatible_with", []), getattr(attr, "target_compatible_with_select", {}), use_legacy_rules_rust_platforms, platform_triples)
     build_script_env_files = getattr(attr, "build_script_env_files", []) + ["cargo_toml_env_vars.env"]
 
-    conditional_build_script_env = render_select_build_script_env(attr.build_script_env_select, use_legacy_rules_rust_platforms)
+    conditional_build_script_env = render_select_build_script_env(attr.build_script_env_select, use_legacy_rules_rust_platforms, platform_triples)
 
     list_indent = ",\n%s        " % indent
     extra_deps = " + " + extra_deps if extra_deps else ""
@@ -372,7 +375,7 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
         compile_data_attr = "%s    crate_compile_data = %s,\n" % (indent, repr(compile_data)) if compile_data else "",
         extra_compile_data_attr = extra_compile_data_attr,
         crate_features = repr(sorted(crate_features)),
-        triples = repr(attr.crate_features_select.keys()),
+        triples = repr(platform_triples),
         conditional_crate_features = repr(conditional_crate_features),
         crate_root = values["crate_root"],
         edition = values["edition"],

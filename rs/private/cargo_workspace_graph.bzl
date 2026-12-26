@@ -25,7 +25,7 @@ def exclude_deps_from_features(features):
 def shared_and_per_platform(platform_items, use_legacy_rules_rust_platforms):
     by_platform = {}
     for triple, items in platform_items.items():
-        platform = platform_label(triple, use_legacy_rules_rust_platforms)
+        platform = platform_label(triple, use_legacy_rules_rust_platforms, platform_items.keys())
         by_platform.setdefault(platform, set()).update(items)
 
     items, per_platform = compute_select([], by_platform)
@@ -34,8 +34,8 @@ def shared_and_per_platform(platform_items, use_legacy_rules_rust_platforms):
 def render_string_list(items):
     return ",\n            ".join(['"%s"' % item for item in sorted(items)])
 
-def cargo_platforms(triples):
-    attrs = {triple: triple_to_cfg_attrs(triple) for triple in triples}
+def cargo_platforms(triples, rust_version = ""):
+    attrs = {triple: triple_to_cfg_attrs(triple, rust_version) for triple in triples}
     bits = {}
     bit = 1
     for triple in attrs:
