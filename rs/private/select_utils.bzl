@@ -1,4 +1,10 @@
+def is_config_setting_label(key):
+    """Whether a select key is a config_setting label rather than a platform triple."""
+    return key.startswith("@") or key.startswith("//")
+
 def platform_label(triple, use_legacy_rules_rust_platforms):
+    if is_config_setting_label(triple):
+        return triple
     if use_legacy_rules_rust_platforms:
         return "@rules_rust//rust/platform:" + triple.replace("-musl", "-gnu").replace("-gnullvm", "-msvc")
     return "@rules_rs//rs/platforms/config:" + triple
