@@ -26,7 +26,7 @@ def _toolchain_info(ctx, direct = [], transitive = [], **fields):
         ),
         exec_triple = ctx.attr.exec_triple,
         miri = ctx.file.miri,
-        process_wrapper = ctx.executable.process_wrapper,
+        process_wrapper = ctx.attr.process_wrapper[DefaultInfo].files_to_run,
         target_triple = ctx.attr.target_triple,
         **fields
     )
