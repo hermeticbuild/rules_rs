@@ -1,5 +1,6 @@
 load("@package_metadata//licenses:defs.bzl", "license", "license_kind")
 load("@package_metadata//rules:package_metadata.bzl", "package_metadata")
+load("@rules_rs_license_compat//:defs.bzl", "cargo_license")
 load(
     "@rules_rust//rust/private:rust.bzl",
     _rust_library = "rust_library",
@@ -52,11 +53,18 @@ def rust_crate(
         crate_visibility = ["//visibility:public"],
         build_script_compile_data = []):
     license_attributes = []
-    if license_expression or license_file:
+    expression = license_expression.strip()
+    if expression:
+        license_attributes.append(cargo_license(
+            name = name + "_license",
+            expression = expression,
+            text = license_file,
+        ))
+    elif license_file:
         license_kind(
             name = name + "_license_kind",
-            identifier = license_expression or "NOASSERTION",
-            full_name = license_expression or "License specified in Cargo license-file",
+            identifier = "NOASSERTION",
+            full_name = "License specified in Cargo license-file",
         )
         license(
             name = name + "_license",
