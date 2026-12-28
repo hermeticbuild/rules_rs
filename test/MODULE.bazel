@@ -428,10 +428,7 @@ include("//:3rd_party/cairo-sys-rs/include.MODULE.bazel")
 
 include("//:3rd_party/atk-sys/include.MODULE.bazel")
 
-crate.annotation(
-    crate = "khronos_api",
-    patches = ["//:khronos_api.patch"],
-)
+include("//:3rd_party/khronos_api/include.MODULE.bazel")
 
 bazel_dep(name = "mimalloc", version = "2.2.4.bcr.1")
 
