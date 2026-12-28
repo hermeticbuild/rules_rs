@@ -120,6 +120,30 @@ bazel mod deps --lockfile_mode=update
 The second command restores the normal environment before the updated lockfile
 is committed.
 
+### Large binaries on AArch64 Apple platforms
+
+Apple's linker can only use the first 16 MiB of `__eh_frame`, and rustc's default
+unwind tables fill it quickly on AArch64. A large binary then links with the
+warning `__eh_frame section too large`, which is an error under `-fatal_warnings`.
+Smaller unwind tables avoid it:
+
+```bzl
+toolchains.toolchain(
+    edition = "2024",
+    version = "1.97.1",
+    extra_rustc_flags = {
+        "aarch64-apple-darwin": ["-Cforce-unwind-tables=no"],
+    },
+    extra_exec_rustc_flags = {
+        "aarch64-apple-darwin": ["-Cforce-unwind-tables=no"],
+    },
+)
+```
+
+Panics still unwind, but their backtraces can stop early, because functions that
+cannot unwind no longer have an entry. On nightly, `-Zuse-sync-unwind=yes` shrinks
+the tables and keeps those entries.
+
 ### Global Cargo configuration
 
 The root module can configure a shared Cargo configuration file for every Cargo closure, including closures declared by dependencies:
