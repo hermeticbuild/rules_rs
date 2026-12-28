@@ -298,7 +298,7 @@ def declare_rustc_toolchains(
                 exec_compatible_with = exec_compatible_with,
                 # A constraint lets toolchain resolution skip the UEFI toolchains
                 # without analysing a config_setting in every configuration.
-                target_compatible_with = ["@platforms//os:uefi"] if target_kind == "uefi" else [],
+                target_compatible_with = [Label("@platforms//os:uefi")] if target_kind == "uefi" else [],
                 target_settings = target_settings + ([] if target_kind == "uefi" else [
                     "@rules_rs//rs/toolchains:" + target_kind + "_targets",
                 ]) + [bootstrap_setting],
