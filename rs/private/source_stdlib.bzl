@@ -3,17 +3,13 @@ load("@rules_rust//rust/private:providers.bzl", "CrateInfo", "DepInfo")
 
 def _source_stdlib_build_transition_impl(_settings, _attr):
     return {
-        "@rules_rust//rust/private:bootstrap_setting": False,
         "//rs/private:source_stdlib_building": True,
     }
 
 _source_stdlib_build_transition = transition(
     implementation = _source_stdlib_build_transition_impl,
     inputs = [],
-    outputs = [
-        "@rules_rust//rust/private:bootstrap_setting",
-        "//rs/private:source_stdlib_building",
-    ],
+    outputs = ["//rs/private:source_stdlib_building"],
 )
 
 def _source_stdlib_artifacts_impl(ctx):
