@@ -40,6 +40,9 @@ crate(
     package_metadata_bazel_deps = [
         {package_metadata_bazel_deps}
     ],
+    package_metadata_bazel_link_deps = [
+        {package_metadata_bazel_link_deps}
+    ],
 )
 {additive_build_file_content}{package_metadata_bazel_additive_build_file_content}""".format(
         crate_bzl = "@%s//:crate.bzl" % spoke_repo_name(rctx.attr.hub_name, package["name"], package_version(package)),
@@ -54,6 +57,7 @@ crate(
         has_lib = cargo.values["has_lib"],
         binaries = cargo.values["binaries"],
         package_metadata_bazel_deps = _render_label_list(cargo.bazel_metadata.get("deps", [])),
+        package_metadata_bazel_link_deps = _render_label_list(cargo.bazel_metadata.get("link_deps", [])),
         additive_build_file_content = additive_build_file_content,
         package_metadata_bazel_additive_build_file_content = cargo.bazel_metadata.get("additive_build_file_content", ""),
     ))
