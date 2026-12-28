@@ -4,23 +4,29 @@ load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
 load("//rs/toolchains:declare_rustc_toolchains.bzl", "declare_rustc_toolchains")
 
 _RUST_TOOLCHAIN = "@rules_rust//rust:toolchain_type"
+_RUST_BOOTSTRAP_TOOLCHAIN = "@rules_rust//rust:bootstrap_toolchain_type"
 _CARGO_TOOLCHAIN = "@rules_rust//cargo:toolchain_type"
 _PLATFORM = "//command_line_option:platforms"
-_BOOTSTRAP = str(Label("@rules_rust//rust/private:bootstrap_setting"))
 _SOURCE_STDLIB = str(Label("//rs/private:source_stdlib_building"))
 _PACKAGE = "//rs/toolchains/tests:"
 
 _ResolvedToolchains = provider(fields = ["rust", "cargo"])
 
 def _resolved_toolchain_impl(ctx):
+    rust_toolchain_type = _RUST_BOOTSTRAP_TOOLCHAIN if _RUST_BOOTSTRAP_TOOLCHAIN in ctx.toolchains else _RUST_TOOLCHAIN
     return [_ResolvedToolchains(
-        rust = ctx.toolchains[_RUST_TOOLCHAIN],
+        rust = ctx.toolchains[rust_toolchain_type],
         cargo = ctx.toolchains[_CARGO_TOOLCHAIN],
     )]
 
 _resolved_toolchain = rule(
     implementation = _resolved_toolchain_impl,
     toolchains = [_RUST_TOOLCHAIN, _CARGO_TOOLCHAIN],
+)
+
+_resolved_bootstrap_toolchain = rule(
+    implementation = _resolved_toolchain_impl,
+    toolchains = [_RUST_BOOTSTRAP_TOOLCHAIN, _CARGO_TOOLCHAIN],
 )
 
 def _selection_test_impl(ctx):
@@ -52,14 +58,14 @@ def _selection_test_impl(ctx):
         asserts.equals(env, "", tc.iso_date)
     return analysistest.end(env)
 
-def _selection_test(triple, bootstrap = False, exec_triple = "x86_64-unknown-linux-gnu"):
+def _selection_test(triple, exec_triple = "x86_64-unknown-linux-gnu"):
     return analysistest.make(
         _selection_test_impl,
         attrs = {
             "expected_triple": attr.string(default = triple),
             "expected_exec_triple": attr.string(default = exec_triple),
             "expected_edition": attr.string(default = "2024"),
-            "expected_bootstrap": attr.bool(default = bootstrap),
+            "expected_bootstrap": attr.bool(),
             "expected_linker": attr.string(),
             "expected_dlltool": attr.string(),
             "expected_linker_preference": attr.string(),
@@ -68,7 +74,6 @@ def _selection_test(triple, bootstrap = False, exec_triple = "x86_64-unknown-lin
         },
         config_settings = {
             _PLATFORM: str(Label("//rs/platforms:" + triple)),
-            _BOOTSTRAP: bootstrap,
             # Analyze BPF toolchain selection without building its source stdlib.
             _SOURCE_STDLIB: True,
             "//command_line_option:extra_execution_platforms": [str(Label("//rs/platforms:" + exec_triple))],
@@ -87,8 +92,6 @@ _musl_test = _selection_test("x86_64-unknown-linux-musl")
 _aarch64_musl_test = _selection_test("aarch64-unknown-linux-musl")
 _aarch64_exec_test = _selection_test("aarch64-unknown-linux-musl", exec_triple = "aarch64-unknown-linux-gnu")
 _gnu_test = _selection_test("x86_64-unknown-linux-gnu")
-_musl_bootstrap_test = _selection_test("x86_64-unknown-linux-musl", bootstrap = True)
-_gnu_bootstrap_test = _selection_test("x86_64-unknown-linux-gnu", bootstrap = True)
 _bpfel_test = _selection_test("bpfel-unknown-none")
 _bpfeb_test = _selection_test("bpfeb-unknown-none")
 _thumbv6m_test = _selection_test("thumbv6m-none-eabi")
@@ -96,11 +99,9 @@ _riscv32imac_test = _selection_test("riscv32imac-unknown-none-elf")
 _x86_64_none_test = _selection_test("x86_64-unknown-none")
 _uefi_test = _selection_test("x86_64-unknown-uefi")
 _aarch64_uefi_test = _selection_test("aarch64-unknown-uefi")
-_uefi_bootstrap_test = _selection_test("x86_64-unknown-uefi", bootstrap = True)
 _windows_gnu_test = _selection_test("x86_64-pc-windows-gnu")
 _windows_gnullvm_test = _selection_test("x86_64-pc-windows-gnullvm")
 _windows_msvc_test = _selection_test("x86_64-pc-windows-msvc")
-_windows_msvc_bootstrap_test = _selection_test("x86_64-pc-windows-msvc", bootstrap = True)
 
 def _analyze_declarations_impl(_ctx):
     return []
@@ -158,6 +159,7 @@ def declare_rustc_toolchains_test_suite(name):
         tags = ["manual"],
     )
     _resolved_toolchain(name = "resolved_toolchain", tags = ["manual"])
+    _resolved_bootstrap_toolchain(name = "resolved_bootstrap_toolchain", tags = ["manual"])
 
     tests = []
     for test_name, test_rule, kwargs in [
@@ -165,24 +167,24 @@ def declare_rustc_toolchains_test_suite(name):
         ("aarch64_musl", _aarch64_musl_test, {}),
         ("aarch64_exec_fallback", _aarch64_exec_test, {"expected_edition": "2021", "expected_cargo": "cargo"}),
         ("gnu_fallback", _gnu_test, {"expected_edition": "2021", "expected_cargo": "cargo"}),
-        ("musl_bootstrap", _musl_bootstrap_test, {}),
-        ("gnu_bootstrap_fallback", _gnu_bootstrap_test, {"expected_edition": "2021", "expected_cargo": "cargo"}),
+        ("musl_bootstrap", _musl_test, {"expected_bootstrap": True}),
+        ("gnu_bootstrap_fallback", _gnu_test, {"expected_bootstrap": True, "expected_edition": "2021", "expected_cargo": "cargo"}),
         ("bpfel", _bpfel_test, {"expected_linker": "bpf-linker", "expected_linker_preference": "rust"}),
         ("bpfeb_fallback", _bpfeb_test, {"expected_edition": "2021", "expected_cargo": "cargo", "expected_linker": "bpf-linker", "expected_linker_preference": "rust"}),
         ("thumbv6m", _thumbv6m_test, {"expected_linker": "rust-lld"}),
         ("riscv32imac", _riscv32imac_test, {"expected_linker": "rust-lld"}),
         ("x86_64_none", _x86_64_none_test, {"expected_linker": "rust-lld"}),
         ("uefi", _uefi_test, {"expected_linker": "rust-lld", "expected_linker_preference": "rust", "expected_flags": ["--cfg=custom_uefi", "-Cdebuginfo=0", "-Clink-arg=/DEBUG:none"]}),
-        ("uefi_bootstrap", _uefi_bootstrap_test, {"expected_linker": "rust-lld", "expected_linker_preference": "rust", "expected_flags": ["--cfg=custom_uefi", "-Cdebuginfo=0", "-Clink-arg=/DEBUG:none"]}),
+        ("uefi_bootstrap", _uefi_test, {"expected_bootstrap": True, "expected_linker": "rust-lld", "expected_linker_preference": "rust", "expected_flags": ["--cfg=custom_uefi", "-Cdebuginfo=0", "-Clink-arg=/DEBUG:none"]}),
         ("aarch64_uefi", _aarch64_uefi_test, {"expected_linker": "rust-lld", "expected_linker_preference": "rust", "expected_flags": ["-Cdebuginfo=0", "-Clink-arg=/DEBUG:none"]}),
         ("windows_gnu", _windows_gnu_test, {"expected_dlltool": "llvm-dlltool"}),
         ("windows_gnullvm", _windows_gnullvm_test, {}),
         ("windows_msvc", _windows_msvc_test, {}),
-        ("windows_msvc_bootstrap", _windows_msvc_bootstrap_test, {}),
+        ("windows_msvc_bootstrap", _windows_msvc_test, {"expected_bootstrap": True}),
     ]:
         test_rule(
             name = test_name + "_test",
-            target_under_test = ":resolved_toolchain",
+            target_under_test = ":resolved_bootstrap_toolchain" if kwargs.get("expected_bootstrap") else ":resolved_toolchain",
             **kwargs
         )
         tests.append(":" + test_name + "_test")
