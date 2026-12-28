@@ -8,9 +8,9 @@ _RUST_ARCHIVE_EXTENSIONS = (".tar.gz", ".tar.xz", ".tar.zst")
 
 # The libraries a rustc driver loads from beside its binary: `../lib` on Unix
 # and its own `bin/` on Windows.
-_rustc_driver_lib_tmpl = """\
+_linked_rustc_lib_tmpl = """\
 filegroup(
-    name = "{name}",
+    name = "rustc_lib",
     srcs = glob(
         [
             "bin/*{dylib_ext}",
@@ -22,25 +22,19 @@ filegroup(
 )
 """
 
-_rustc_lib_tmpl = """\
+_rustc_lib_build_file_tmpl = """\
 filegroup(
     name = "rustc_lib",
-    srcs = [":rustc_driver_lib"] + glob(
+    srcs = glob(
         [
+            "bin/*{dylib_ext}",
+            "lib/*{dylib_ext}*",
             "lib/rustlib/{target_triple}/codegen-backends/*{dylib_ext}",
             "lib/rustlib/{target_triple}/lib/*{dylib_ext}*",
             "lib/rustlib/{target_triple}/lib/*.rmeta",
         ],
         allow_empty = True,
     ),
-    visibility = ["//visibility:public"],
-)
-"""
-
-_rustc_lib_alias_tmpl = """\
-alias(
-    name = "rustc_lib",
-    actual = "@@{repo_name}//:rustc_driver_lib",
     visibility = ["//visibility:public"],
 )
 """
@@ -122,18 +116,14 @@ def includes_rust_analyzer_proc_macro_srv(version, iso_date):
     return major >= 1 and minor >= 64
 
 def rustc_lib_build_file(target_triple):
-    dylib_ext = system_to_dylib_ext(target_triple.system)
-    return "\n".join([
-        _rustc_driver_lib_tmpl.format(name = "rustc_driver_lib", dylib_ext = dylib_ext),
-        _rustc_lib_tmpl.format(dylib_ext = dylib_ext, target_triple = target_triple.str),
-    ])
+    return _rustc_lib_build_file_tmpl.format(
+        dylib_ext = system_to_dylib_ext(target_triple.system),
+        target_triple = target_triple.str,
+    )
 
 def linked_rustc_lib_build_file(target_triple):
     """Returns a rustc_lib filegroup over the libraries link_rustc_libraries linked into this repository."""
-    return _rustc_driver_lib_tmpl.format(
-        name = "rustc_lib",
-        dylib_ext = system_to_dylib_ext(target_triple.system),
-    )
+    return _linked_rustc_lib_tmpl.format(dylib_ext = system_to_dylib_ext(target_triple.system))
 
 def rust_redist_manifest_url(version):
     return RUST_REDIST_RELEASE_URL_TEMPLATE.format(version) + "manifest.json"
@@ -168,15 +158,13 @@ def download_and_extract(rctx, tool, dir, triple):
         strip_prefix = archive.strip_prefix,
     )
 
-def install_rust_preview(rctx, tool, build_file_template, runs_from_sysroot = False):
+def install_rust_preview(rctx, tool, build_file_template):
     """Install a preview tool and the rustc libraries it links against.
 
     Args:
       rctx: Repository context.
       tool: Rust distribution component name without the -preview suffix.
       build_file_template: BUILD file with binary_ext and rustc_lib placeholders.
-      runs_from_sysroot: Whether the tool only runs from the rust_toolchain
-        sysroot, which places the rustc repository's rustc_lib beside it.
 
     Returns:
       Repository metadata for the installed tool.
@@ -189,24 +177,19 @@ def install_rust_preview(rctx, tool, build_file_template, runs_from_sysroot = Fa
     # A tool run from this repository loads the libraries from its own lib/
     # (bin/ on Windows). A sandbox or remote executor stages only declared
     # inputs, not the lib/ symlink, so rustc_lib must name the files at these
-    # paths. A tool run from the sysroot shares the rustc repository's files,
-    # so an action stages them once.
-    if runs_from_sysroot:
-        rustc_lib = rustc_lib_alias(rctx.attr.rustc_anchor)
-    else:
-        rustc_lib = linked_rustc_lib_build_file(exec_triple)
+    # paths.
     rctx.file(
         "BUILD.bazel",
         build_file_template.format(
             binary_ext = system_to_binary_ext(exec_triple.system),
-            rustc_lib = rustc_lib,
+            rustc_lib = linked_rustc_lib_build_file(exec_triple),
         ),
     )
-    return rctx.repo_metadata(reproducible = True)
 
-def rustc_lib_alias(rustc_anchor):
-    """Returns a rustc_lib alias to the rustc repository that rustc_anchor belongs to."""
-    return _rustc_lib_alias_tmpl.format(repo_name = rustc_anchor.repo_name)
+    # The links point into the rustc repository of this output base. A
+    # reproducible repository goes to the repository contents cache, where
+    # another checkout would find links into an output base that can be gone.
+    return rctx.repo_metadata(reproducible = False)
 
 def link_rustc_libraries(rctx, rustc_root, triple):
     """Links the rustc repository's libraries beside this repository's binaries."""

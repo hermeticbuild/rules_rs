@@ -3,6 +3,7 @@
 load("@rules_rust//cargo:cargo_toolchain.bzl", "cargo_toolchain")
 load("@rules_rust//rust:rust_toolchain.bzl", "rust_toolchain")
 load("@rules_rust//rust/platform:triple.bzl", _parse_triple = "triple")
+load("@rules_rust//rust/platform:triple_mappings.bzl", "system_to_binary_ext")
 load("@rust_toolchain_labels//:defs.bzl", "rust_toolchain_component_label")
 load("//rs/platforms:triples.bzl", "ALL_TARGET_TRIPLES", "SUPPORTED_EXEC_TRIPLES", "SUPPORTED_TIER_3_TRIPLES")
 load("//rs/private:bpf_linker_repository.bzl", "bpf_linker_binary_name", "bpf_linker_repository_name")
@@ -132,6 +133,7 @@ def declare_rustc_toolchains(
     for triple in exec_triples:
         exec_triple = _parse_triple(triple)
         triple_suffix = exec_triple.system + "_" + exec_triple.arch
+        binary_ext = system_to_binary_ext(exec_triple.system)
 
         rustc_repo_label = "@rustc_{}_{}//:".format(triple_suffix, version_key)
         cargo_repo_label = "@cargo_{}_{}//:".format(triple_suffix, version_key)
@@ -169,8 +171,8 @@ def declare_rustc_toolchains(
             channel = channel,
             iso_date = iso_date,
             version = base_version,
-            clippy_driver = _component(clippy_driver, triple, clippy_repo_label + "clippy_driver_bin"),
-            cargo_clippy = _component(cargo_clippy, triple, clippy_repo_label + "cargo_clippy_bin"),
+            clippy_driver = _component(clippy_driver, triple, clippy_repo_label + "bin/clippy-driver" + binary_ext),
+            cargo_clippy = _component(cargo_clippy, triple, clippy_repo_label + "bin/cargo-clippy" + binary_ext),
             dlltool = select({
                 "@llvm//constraints/windows/abi:gnu": "@llvm//tools:llvm-dlltool",
                 "//conditions:default": None,
