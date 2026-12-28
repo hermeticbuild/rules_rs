@@ -1,5 +1,6 @@
 load("@bazel_lib//lib:transitions.bzl", "platform_transition_filegroup")
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")
 load("@build_script_aliases//test:data.bzl", build_script_aliases_crate_data = "crate_data")
 load("@root_package//root_pkg:data.bzl", root_package_data = "crate_data")
 load("@rules_cc//cc:defs.bzl", "cc_library")
@@ -17,7 +18,7 @@ load("//:cargo_bin_name_test.bzl", "cargo_bin_name_test")
 load("//:license_metadata_test.bzl", "license_test")
 load("//:rustdoc_musl_unwind_test.bzl", "rustdoc_musl_unwind_link_flags_test")
 load("//:target_triple_constraints_test.bzl", "target_triple_constraints_test")
-load("//:verify_aliases.bzl", "verify_alias", "verify_alias_absent", "verify_crate_feature_absent", "verify_crate_feature_present", "verify_dep_absent", "verify_dep_present", "verify_dev_dep_absent")
+load("//:verify_aliases.bzl", "verify_alias", "verify_alias_absent", "verify_crate_dep_present", "verify_crate_feature_absent", "verify_crate_feature_present", "verify_dep_absent", "verify_dep_present", "verify_dev_dep_absent")
 load("//:workspace_lints_test.bzl", "inherited_workspace_lints_test", "opted_out_workspace_lints_test", "package_lints_test")
 
 exports_files(
@@ -68,6 +69,25 @@ cc_library(
 rust_library(
     name = "annotation_select_rust_dep",
     srcs = ["annotation_select_rust_dep.rs"],
+    visibility = ["//visibility:public"],
+)
+
+# crate.annotation_select keys bitflags on this flag-gated config_setting. It is
+# on by default, so on x86_64 Linux it matches together with that triple's branch.
+bool_flag(
+    name = "annotation_select_flag",
+    build_setting_default = True,
+)
+
+config_setting(
+    name = "annotation_select_flag_enabled",
+    flag_values = {":annotation_select_flag": "true"},
+    visibility = ["//visibility:public"],
+)
+
+rust_library(
+    name = "annotation_select_config_setting_dep",
+    srcs = ["annotation_select_config_setting_dep.rs"],
     visibility = ["//visibility:public"],
 )
 
@@ -262,6 +282,7 @@ genrule(
         grep 'annotation_select_native_dep' $(location :annotation_select_deps)
         grep 'platforms.*os:linux' $(location :annotation_select_deps)
         grep 'annotation_select_native_dep' $(location :annotation_link_deps)
+        grep 'annotation_select_config_setting_dep' $(location :annotation_select_deps)
         echo ok > $@
     """,
     target_compatible_with = select({
@@ -325,6 +346,12 @@ genrule(
         "@platforms//os:windows": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
+)
+
+verify_crate_dep_present(
+    name = "verify_annotation_select_config_setting",
+    crate = "@build_script_env_select//bitflags-2.9.4",
+    expected = "annotation_select_config_setting_dep",
 )
 
 genrule(
@@ -569,6 +596,7 @@ filegroup(
         "//conditions:default": [
             ":verify_annotation_compile_data_disable_pipelining",
             ":verify_annotation_platform_controls",
+            ":verify_annotation_select_config_setting",
             ":verify_annotation_tags",
             ":verify_cfg_feature_target_dep",
             ":verify_first_party_feature_propagation",

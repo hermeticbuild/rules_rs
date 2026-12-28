@@ -6,8 +6,9 @@ _TRIPLES = [
     "x86_64-unknown-linux-gnu",
 ]
 
-def _mod(annotations = [], annotation_selects = []):
+def _mod(annotations = [], annotation_selects = [], is_root = False):
     return struct(
+        is_root = is_root,
         tags = struct(
             annotation = annotations,
             annotation_select = annotation_selects,
@@ -252,6 +253,35 @@ def _visibility_uses_annotation_selection_impl(ctx):
 
 visibility_uses_annotation_selection_test = unittest.make(_visibility_uses_annotation_selection_impl)
 
+def _config_setting_select_keys_impl(ctx):
+    env = unittest.begin(ctx)
+    annotations = build_annotation_map(
+        _mod(
+            annotation_selects = [
+                _annotation_select(
+                    "example",
+                    ["//:root_setting", "@other//:setting"],
+                    rustc_flags = ["--cfg=configured"],
+                ),
+            ],
+            is_root = True,
+        ),
+        "repo",
+        _TRIPLES,
+    )
+
+    annotation = annotation_for(annotations, "example", "1.0.0", "repo")
+    asserts.equals(env, {
+        "@@//:root_setting": ["--cfg=configured"],
+        "@other//:setting": ["--cfg=configured"],
+        "aarch64-apple-darwin": [],
+        "x86_64-unknown-linux-gnu": [],
+    }, annotation.rustc_flags_select)
+
+    return unittest.end(env)
+
+config_setting_select_keys_test = unittest.make(_config_setting_select_keys_impl)
+
 exact_annotation_replaces_wildcard_and_composes_with_select_test = unittest.make(_exact_annotation_replaces_wildcard_and_composes_with_select_impl)
 wildcard_and_exact_select_payloads_compose_test = unittest.make(_wildcard_and_exact_select_payloads_compose_impl)
 wildcard_select_composes_with_exact_annotation_test = unittest.make(_wildcard_select_composes_with_exact_annotation_impl)
@@ -261,6 +291,7 @@ def annotations_tests():
     return unittest.suite(
         "annotations_tests",
         visibility_uses_annotation_selection_test,
+        config_setting_select_keys_test,
         exact_annotation_replaces_wildcard_and_composes_with_select_test,
         wildcard_and_exact_select_payloads_compose_test,
         wildcard_select_composes_with_exact_annotation_test,
