@@ -574,6 +574,8 @@ def resolve_cargo_workspace_members(
         workspace_dep_by_rename = workspace_dep_by_rename,
     )
 
+_LIBRARY_KINDS = ["lib", "rlib", "dylib", "proc-macro"]
+
 def workspace_dep_data(
         *,
         cargo_metadata,
@@ -585,6 +587,15 @@ def workspace_dep_data(
         lint_configs = {}):
     platform_triples = platforms.bits.keys()
     dep_data = {}
+
+    # Without a rename, Cargo names a dependency after its library, which can
+    # have another name than its package.
+    library_names = {
+        normalize_path(package["manifest_path"]).removesuffix("/Cargo.toml"): target["name"]
+        for package in cargo_metadata["packages"]
+        for target in package.get("targets", [])
+        if any([kind in _LIBRARY_KINDS for kind in target.get("kind", [])])
+    }
     for package in cargo_metadata["packages"]:
         aliases = {}
         crate_features = {triple: set() for triple in platform_triples}
@@ -628,7 +639,8 @@ def workspace_dep_data(
             rename = dep.get("rename")
             dep_name = rename or dep["name"]
             if rename or dep_path:
-                aliases[bazel_target] = dep_name.replace("-", "_")
+                alias = rename or library_names.get(normalize_path(dep_path), dep_name)
+                aliases[bazel_target] = alias.replace("-", "_")
 
             match = _match_target(dep.get("target"), platforms).matches
 

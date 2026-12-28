@@ -1,5 +1,5 @@
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load(":cargo_workspace_graph.bzl", "cargo_platforms", "cargo_toml_dependencies", "cargo_toml_fact", "locked_dependency_versions", "new_feature_resolutions", "resolve_cargo_workspace_members", "resolve_package_facts", "select_dependency_version", "split_lockfile_packages")
+load(":cargo_workspace_graph.bzl", "cargo_platforms", "cargo_toml_dependencies", "cargo_toml_fact", "locked_dependency_versions", "new_feature_resolutions", "resolve_cargo_workspace_members", "resolve_package_facts", "select_dependency_version", "split_lockfile_packages", "workspace_dep_data")
 load(":resolver.bzl", "resolve")
 
 def _select_dependency_version_uses_package_name_impl(ctx):
@@ -536,6 +536,55 @@ def _optional_dependency_features_impl(ctx):
 
 optional_dependency_features_test = unittest.make(_optional_dependency_features_impl)
 
+def _workspace_dep_data_aliases_path_dependencies_impl(ctx):
+    env = unittest.begin(ctx)
+    dep_data = workspace_dep_data(
+        cargo_metadata = {"packages": [
+            {
+                "name": "consumer",
+                "version": "0.1.0",
+                "manifest_path": "/repo/consumer/Cargo.toml",
+                "dependencies": [
+                    {"name": "same-name", "kind": None, "path": "/repo/same"},
+                    {"name": "other-name", "kind": None, "path": "/repo/other"},
+                    {"name": "other-name", "kind": "dev", "path": "/repo/renamed", "rename": "new-name"},
+                    {"name": "unlisted-package", "kind": None, "path": "/repo/unlisted"},
+                ],
+            },
+            {
+                "name": "same-name",
+                "version": "0.1.0",
+                "manifest_path": "/repo/same/Cargo.toml",
+                "dependencies": [],
+                "targets": [{"name": "same_name", "kind": ["lib"]}],
+            },
+        ] + [
+            {
+                "name": "other-name",
+                "version": version,
+                "manifest_path": "/repo/%s/Cargo.toml" % directory,
+                "dependencies": [],
+                "targets": [{"name": "library", "kind": ["lib"]}, {"name": "tool", "kind": ["bin"], "src_path": "/repo/%s/src/main.rs" % directory}],
+            }
+            for directory, version in [("other", "0.1.0"), ("renamed", "0.2.0")]
+        ]},
+        feature_resolutions_by_fq_crate = {},
+        platforms = cargo_platforms(["x86_64-unknown-linux-gnu"]),
+        repo_root = "/repo",
+        workspace_package = "",
+        use_legacy_rules_rust_platforms = False,
+    )["consumer"]
+
+    asserts.equals(env, {
+        "//same": "same_name",
+        "//other": "library",
+        "//renamed": "new_name",
+        "//unlisted": "unlisted_package",
+    }, dep_data["aliases"])
+    return unittest.end(env)
+
+workspace_dep_data_aliases_path_dependencies_test = unittest.make(_workspace_dep_data_aliases_path_dependencies_impl)
+
 def cargo_workspace_graph_tests():
     return unittest.suite(
         "cargo_workspace_graph_tests",
@@ -553,4 +602,5 @@ def cargo_workspace_graph_tests():
         select_dependency_version_uses_req_for_duplicate_versions_test,
         split_lockfile_packages_finds_local_package_paths_test,
         optional_dependency_features_test,
+        workspace_dep_data_aliases_path_dependencies_test,
     )
