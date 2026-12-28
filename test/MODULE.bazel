@@ -327,6 +327,20 @@ use_repo(
     "wasi_platform_deps_wasi_rust_1_81",
 )
 
+# One dependency name for an optional library dependency and a required build dependency.
+crate.from_cargo(
+    name = "weak_feature_order",
+    cargo_lock = "//:weak_feature_order/Cargo.lock",
+    cargo_toml = "//:weak_feature_order/Cargo.toml",
+    incompatible_no_root_alias_targets = True,
+    incompatible_no_root_crate_data = True,
+    platform_triples = [
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-gnu",
+    ],
+)
+use_repo(crate, "weak_feature_order")
+
 # A consumer with its own copy of rules_rust and another name for rules_rs.
 bazel_dep(name = "wasi_legacy_consumer", version = "0.0.0")
 local_path_override(

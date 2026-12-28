@@ -74,11 +74,14 @@ def wasi_platform_deps_test(name = "wasi_platform_deps_test"):
 
     # The build script of info must get the features and annotations that the library gets.
     # codec forwards a feature to a dependency that only the other plain name enables.
+    # split_codec requires a dependency for one plain name that is optional for the other.
     for hub, crate in [
         ("wasi_platform_deps_both_plain", "codec"),
         ("wasi_platform_deps_both_plain", "info"),
+        ("wasi_platform_deps_both_plain", "split_codec"),
         ("wasi_platform_deps_both_plain_and_threads", "codec"),
         ("wasi_platform_deps_both_plain_and_threads", "info"),
+        ("wasi_platform_deps_both_plain_and_threads", "split_codec"),
         ("wasi_platform_deps_wasi_rust_1_81", "info"),
     ]:
         target = "%s_%s" % (hub, crate)

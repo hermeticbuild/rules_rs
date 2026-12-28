@@ -10,15 +10,18 @@ def _count(states):
     return count
 
 def _cfg_platforms(ast, mask, features, platforms):
-    # Triples can share a bit. It matches if any of them does.
-    matches = 0
     for triple, bit in platforms.bits.items():
-        if mask & ~matches & bit:
-            if cfg_matches_ast(ast, platforms.attrs[triple], lambda name: bool(features.get(name, 0) & bit)):
-                matches |= bit
-    return matches
+        if mask & bit:
+            if not cfg_matches_ast(ast, platforms.attrs[triple], lambda name: bool(features.get(name, 0) & bit)):
+                mask ^= bit
+    return mask
 
-def _enable(state, name, mask, dirty):
+def _combine(mask, platforms):
+    # A request for one name of a target applies to its other name too.
+    return mask | platforms.combined_mask if mask & platforms.combined_mask else mask
+
+def _enable(state, name, mask, dirty, platforms):
+    mask = _combine(mask, platforms)
     previous = state.features.get(name, 0)
     added = mask & ~previous
     if not added:
@@ -36,14 +39,13 @@ def _resolve_features(state, states, dirty, platforms, debug):
         for implication in implications:
             dep_name, slash, feature = implication.partition("/")
             if not slash:
-                _enable(state, implication, mask, dirty)
+                _enable(state, implication, mask, dirty, platforms)
                 continue
 
             weak = dep_name.endswith("?")
             if weak:
                 dep_name = dep_name[:-1]
             unmatched = mask
-            inactive = 0
             for dep in state.deps_by_name.get(dep_name, []):
                 matches = unmatched & dep["platforms"]
                 feature_cfg = matches and dep.get("feature_cfg")
@@ -51,19 +53,15 @@ def _resolve_features(state, states, dirty, platforms, debug):
                     matches = _cfg_platforms(feature_cfg, matches, features, platforms)
                 if not matches:
                     continue
+                unmatched ^= matches
                 optional = dep.get("optional")
                 if optional and weak:
-                    # Another dependency with this name can be required.
-                    candidates = matches
                     matches &= features.get(dep_name, 0) | features.get("dep:" + dep_name, 0)
-                    inactive |= candidates ^ matches
-                unmatched ^= matches
-                _enable(states[dep["package_index"]], feature, matches, dirty)
+                _enable(states[dep["package_index"]], feature, matches, dirty, platforms)
                 if optional and not weak:
-                    _enable(state, dep_name, matches, dirty)
+                    _enable(state, dep_name, matches, dirty, platforms)
                 if not unmatched:
                     break
-            unmatched &= ~inactive
             if debug and unmatched:
                 print("Skipping enabling subfeature", implication, "for", state.package["name"], "@", state.package["version"], "on", [t for t, bit in platforms.bits.items() if unmatched & bit])
 
@@ -84,11 +82,11 @@ def _resolve_dependencies(state, pending, states, dirty, platforms):
 
         target = dep["bazel_target"]
         output = state.deps if dep.get("kind", "normal") == "normal" else state.build_deps
-        output[target] = output.get(target, 0) | active
+        output[target] = output.get(target, 0) | _combine(active, platforms)
         if "package" in dep:
             state.resolution.aliases[target] = name.replace("-", "_")
         for feature in dep.get("features", []):
-            _enable(states[dep["package_index"]], feature, active, dirty)
+            _enable(states[dep["package_index"]], feature, active, dirty, platforms)
     return remaining
 
 def _sorted_by_triple(masks, bits):
@@ -134,7 +132,7 @@ def resolve(mctx, packages, platforms, debug):
         states.append(state)
         for names, mask in resolution.feature_seeds:
             for name in names:
-                _enable(state, name, mask, dirty)
+                _enable(state, name, mask, dirty, platforms)
 
     for i in range(_MAX_ROUNDS):
         if mctx:

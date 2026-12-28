@@ -1,0 +1,17 @@
+[package]
+name = "split_codec"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+
+# Required for one name of the plain Preview 1 target and optional for the other.
+# The order matters: the required dependency must come first.
+[target.wasm32-wasi.dependencies]
+buffer = { path = "../buffer" }
+
+[target.wasm32-wasip1.dependencies]
+buffer = { path = "../buffer", optional = true }
+
+[features]
+alloc = ["buffer/alloc"]

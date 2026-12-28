@@ -52,6 +52,13 @@ name = "single"
 version = "0.1.0"
 
 [[package]]
+name = "split_codec"
+version = "0.1.0"
+dependencies = [
+ "buffer",
+]
+
+[[package]]
 name = "test"
 version = "0.1.0"
 dependencies = [
@@ -64,4 +71,5 @@ dependencies = [
  "p1_env",
  "p2_env",
  "single",
+ "split_codec",
 ]

@@ -716,6 +716,76 @@ def _legacy_plain_wasi_names_resolve_together_impl(ctx):
 
 legacy_plain_wasi_names_resolve_together_test = unittest.make(_legacy_plain_wasi_names_resolve_together_impl)
 
+def _legacy_wasi_required_and_optional_dependency_impl(ctx):
+    env = unittest.begin(ctx)
+    plain_triples = ["wasm32-wasi", "wasm32-wasip1"]
+    required = {"name": "codec", "default_features": False, "target": "wasm32-wasi"}
+    optional = required | {"optional": True, "target": "wasm32-wasip1"}
+
+    # The declaration of one name must not hide that of the other, in either order.
+    for kind in ["normal", "build"]:
+        for dependencies in [[required, optional], [optional, required]]:
+            codec, consumer = _resolve_codec_dependency(
+                ["x86_64-unknown-linux-gnu"] + plain_triples,
+                dependencies = [dep | {"kind": kind} for dep in dependencies],
+                features = {"alloc": ["codec/alloc"], "codec": ["dep:codec"]},
+                crate_features_select = {triple: ["alloc"] for triple in plain_triples},
+                use_legacy_rules_rust_platforms = True,
+            )
+            for triple in plain_triples:
+                asserts.equals(env, ["alloc"], codec.features_enabled[triple])
+                asserts.equals(env, ["alloc", "codec", "dep:codec"], consumer.features_enabled[triple])
+
+    # Both names get a dependency that only one of them declares.
+    _, consumer = _resolve_codec_dependency(
+        plain_triples,
+        dependencies = [required],
+        features = {},
+        crate_features_select = {},
+        use_legacy_rules_rust_platforms = True,
+    )
+    for triple in plain_triples:
+        asserts.equals(env, ["//codec-1"], consumer.deps[triple])
+    return unittest.end(env)
+
+legacy_wasi_required_and_optional_dependency_test = unittest.make(_legacy_wasi_required_and_optional_dependency_impl)
+
+def _weak_feature_order_impl(ctx):
+    env = unittest.begin(ctx)
+    linux = "x86_64-unknown-linux-gnu"
+
+    # A weak feature belongs to the first dependency with the name, even before that is enabled.
+    weak = "diag?/max_level_trace"
+    for default in [[weak, "dep:diag"], ["dep:diag", weak]]:
+        packages = [{"name": name, "version": "1"} for name in ["tracer", "logger", "consumer"]]
+        resolved = resolve_package_facts(packages, {
+            "consumer-1": {
+                "dependencies": [
+                    {"name": "diag", "package": "tracer", "optional": True, "default_features": False},
+                    {"name": "diag", "package": "logger", "kind": "build", "default_features": False},
+                ],
+                "features": {"default": default},
+            },
+            "logger-1": {},
+            "tracer-1": {},
+        })
+        resolve_cargo_workspace_members(
+            None,
+            cargo_metadata = {"packages": []},
+            packages = packages,
+            workspace_members = [],
+            package_resolution = resolved,
+            annotations = {"consumer": {"*": struct(crate_features = ["default"], crate_features_select = {})}},
+            platforms = cargo_platforms([linux]),
+            materialize_workspace_members = False,
+        )
+        tracer, logger, _ = [package["feature_resolutions"] for package in packages]
+        asserts.equals(env, ["max_level_trace"], tracer.features_enabled[linux])
+        asserts.equals(env, [], logger.features_enabled[linux])
+    return unittest.end(env)
+
+weak_feature_order_test = unittest.make(_weak_feature_order_impl)
+
 def cargo_workspace_graph_tests():
     return unittest.suite(
         "cargo_workspace_graph_tests",
@@ -737,4 +807,6 @@ def cargo_workspace_graph_tests():
         legacy_wasip1_labels_are_unambiguous_test,
         legacy_wasi_annotation_with_unlisted_name_test,
         legacy_plain_wasi_names_resolve_together_test,
+        legacy_wasi_required_and_optional_dependency_test,
+        weak_feature_order_test,
     )

@@ -37,21 +37,25 @@ def render_string_list(items):
 def cargo_platforms(triples, rust_version = "", use_legacy_rules_rust_platforms = False):
     attrs = {triple: triple_to_cfg_attrs(triple, rust_version) for triple in triples}
     bits = {}
-    bits_by_canonical_triple = {}
     bit = 1
     for triple in attrs:
-        # The plain WASI names of a legacy hub select the same crates, so resolve them as one
-        # platform. A feature that one name requests must reach a dependency of the other.
+        bits[triple] = bit
+        bit <<= 1
+
+    # The plain WASI names of a legacy hub select the same crates, so a feature that one name
+    # requests must reach a dependency of the other. They keep separate bits, because their
+    # target tables can declare the same dependency differently.
+    combined_mask = 0
+    for triple in attrs:
         canonical = canonical_triple(triple, use_legacy_rules_rust_platforms, attrs)
-        if canonical not in bits_by_canonical_triple:
-            bits_by_canonical_triple[canonical] = bit
-            bit <<= 1
-        bits[triple] = bits_by_canonical_triple[canonical]
+        if canonical != triple:
+            combined_mask |= bits[triple] | bits[canonical]
     all_platforms = bit - 1
     return struct(
         attrs = attrs,
         all_mask = all_platforms,
         bits = bits,
+        combined_mask = combined_mask,
         targets = {None: struct(matches = attrs.keys(), mask = all_platforms, feature_cfg = None)},
     )
 

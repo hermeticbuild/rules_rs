@@ -38,6 +38,14 @@ test_suite(
     tests = ["@wasi_legacy_consumer//:tests"],
 )
 
+build_test(
+    name = "weak_feature_order_test",
+    targets = [
+        "@weak_feature_order//log-0.4.29",
+        "@weak_feature_order//wrapper-0.1.0",
+    ],
+)
+
 # Added to itoa's compile_data by a crate.annotation in MODULE.bazel.
 exports_files(["annotation_compile_data.txt"])
 

@@ -16,6 +16,7 @@ helper = { path = "helper" }
 p1_env = { path = "p1_env" }
 p2_env = { path = "p2_env" }
 single = { path = "single" }
+split_codec = { path = "split_codec", features = ["alloc"] }
 
 # A different feature for each name of the plain Preview 1 target.
 [target.wasm32-wasi.dependencies]
