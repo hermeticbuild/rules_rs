@@ -59,6 +59,18 @@ def _cfg_parser_smoke_test_impl(ctx):
             asserts.true(env, cfg_matches(_cfg('target_env = "%s"' % target_env), qnx))
             asserts.false(env, cfg_matches(_cfg("windows"), qnx))
 
+    # QNX 8.0 under the Rust 1.98 names: target_os is "qnx" and target_env is empty.
+    for qnx in ["aarch64-unknown-qnx", "x86_64-pc-qnx"]:
+        asserts.true(env, cfg_matches(_cfg("unix"), qnx))
+        asserts.true(env, cfg_matches(_cfg('target_family = "unix"'), qnx))
+        asserts.true(env, cfg_matches(_cfg('target_os = "qnx"'), qnx))
+        asserts.false(env, cfg_matches(_cfg('target_os = "nto"'), qnx))
+        asserts.true(env, cfg_matches(_cfg('target_env = ""'), qnx))
+        asserts.false(env, cfg_matches(_cfg('target_env = "nto80"'), qnx))
+        asserts.false(env, cfg_matches(_cfg("windows"), qnx))
+    asserts.true(env, cfg_matches(_cfg('target_arch = "aarch64"'), "aarch64-unknown-qnx"))
+    asserts.true(env, cfg_matches(_cfg('target_vendor = "pc"'), "x86_64-pc-qnx"))
+
     # Wasm facts
     asserts.true(env, cfg_matches(_cfg("wasm"), wasm))
     asserts.false(env, cfg_matches(_cfg("unix"), wasm))

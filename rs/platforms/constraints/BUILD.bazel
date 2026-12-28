@@ -18,6 +18,26 @@ constraint_value(
 )
 
 constraint_setting(
+    # Rust 1.98 renamed the QNX 8.0 targets from *-nto-qnx800 to
+    # aarch64-unknown-qnx and x86_64-pc-qnx (target_os = "qnx"). Both names
+    # describe the same QNX release, so this setting keeps their constraint
+    # sets apart. Defaults to the *-nto-* names so existing custom QNX
+    # platforms keep resolving with no changes.
+    name = "qnx_target_os",
+    default_constraint_value = "qnx_target_os_nto",
+)
+
+constraint_value(
+    name = "qnx_target_os_nto",
+    constraint_setting = "qnx_target_os",
+)
+
+constraint_value(
+    name = "qnx_target_os_qnx",
+    constraint_setting = "qnx_target_os",
+)
+
+constraint_setting(
     name = "linux_libc",
     # Keep plain Linux platforms on the normal GNU path unless they explicitly
     # opt into musl. This lets Rust toolchains match either a versioned LLVM

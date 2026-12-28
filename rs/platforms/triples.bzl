@@ -30,6 +30,12 @@ def triple_to_rust_constraint_set(target_triple):
             constraints.append("@llvm//constraints/windows/crt:msvcrt")
     elif t.system == "nto" and t.abi in ("qnx710", "qnx800"):
         constraints.append("@rules_rs//rs/platforms/constraints:" + t.abi)
+        constraints.append("@rules_rs//rs/platforms/constraints:qnx_target_os_nto")
+    elif t.system == "qnx":
+        # QNX 8.0 under the names introduced by Rust 1.98, see
+        # https://github.com/rust-lang/rust/pull/158449
+        constraints.append("@rules_rs//rs/platforms/constraints:qnx800")
+        constraints.append("@rules_rs//rs/platforms/constraints:qnx_target_os_qnx")
 
     riscv_isa_constraint = _RISCV_ISA_CONSTRAINTS.get(target_triple)
     if riscv_isa_constraint:
@@ -187,6 +193,7 @@ SUPPORTED_TIER_3_TRIPLES = [
     "aarch64-unknown-nto-qnx710",
     "aarch64-unknown-nto-qnx800",
     "aarch64-unknown-openbsd",
+    "aarch64-unknown-qnx",
     "arm64e-apple-darwin",
     "arm64e-apple-ios",
     "armv7-unknown-freebsd",
@@ -215,6 +222,7 @@ SUPPORTED_TIER_3_TRIPLES = [
     "wasm64-unknown-unknown",
     "x86_64-pc-nto-qnx710",
     "x86_64-pc-nto-qnx800",
+    "x86_64-pc-qnx",
     "x86_64-unknown-openbsd",
 ]
 
