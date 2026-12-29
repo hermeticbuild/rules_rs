@@ -536,6 +536,53 @@ def _optional_dependency_features_impl(ctx):
 
 optional_dependency_features_test = unittest.make(_optional_dependency_features_impl)
 
+def _workspace_optional_dependency_features_impl(ctx):
+    env = unittest.begin(ctx)
+
+    linux = "x86_64-unknown-linux-gnu"
+    macos = "aarch64-apple-darwin"
+    packages = [{"name": "codec", "version": "1.0.0"}]
+    package_resolution = resolve_package_facts(packages, {
+        "codec-1.0.0": {"features": {"default": ["std"], "simd": [], "std": []}},
+    })
+    resolve_cargo_workspace_members(
+        None,
+        cargo_metadata = {
+            "packages": [{
+                "dependencies": [{
+                    "features": ["simd"],
+                    "name": "codec",
+                    "optional": True,
+                    "req": "1",
+                    "source": "registry+https://github.com/rust-lang/crates.io-index",
+                    "uses_default_features": True,
+                }],
+                "features": {"compress": ["dep:codec"]},
+                "manifest_path": "/workspace/Cargo.toml",
+                "name": "consumer",
+                "version": "0.1.0",
+            }],
+            "workspace_root": "/workspace",
+        },
+        packages = packages,
+        workspace_members = [{
+            "dependencies": ["codec 1.0.0"],
+            "name": "consumer",
+            "version": "0.1.0",
+        }],
+        package_resolution = package_resolution,
+        annotations = {"consumer": {"*": struct(crate_features = [], crate_features_select = {linux: ["compress"]})}},
+        platforms = cargo_platforms([linux, macos]),
+        materialize_workspace_members = False,
+    )
+
+    codec = package_resolution.feature_resolutions_by_fq_crate["codec-1.0.0"]
+    asserts.equals(env, ["default", "simd", "std"], sorted(codec.features_enabled[linux]))
+    asserts.equals(env, [], sorted(codec.features_enabled[macos]))
+    return unittest.end(env)
+
+workspace_optional_dependency_features_test = unittest.make(_workspace_optional_dependency_features_impl)
+
 def cargo_workspace_graph_tests():
     return unittest.suite(
         "cargo_workspace_graph_tests",
@@ -553,4 +600,5 @@ def cargo_workspace_graph_tests():
         select_dependency_version_uses_req_for_duplicate_versions_test,
         split_lockfile_packages_finds_local_package_paths_test,
         optional_dependency_features_test,
+        workspace_optional_dependency_features_test,
     )
