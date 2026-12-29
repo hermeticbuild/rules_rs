@@ -16,7 +16,6 @@ helper = { path = "helper" }
 p1_env = { path = "p1_env" }
 p2_env = { path = "p2_env" }
 single = { path = "single" }
-split_codec = { path = "split_codec", features = ["alloc"] }
 
 # A different feature for each name of the plain Preview 1 target.
 [target.wasm32-wasi.dependencies]
@@ -26,3 +25,7 @@ info = { path = "info", features = ["old-name"] }
 [target.wasm32-wasip1.dependencies]
 codec = { path = "codec", features = ["alloc"] }
 info = { path = "info", features = ["new-name"] }
+
+# split_codec has its own buffer feature, so that it does not hide a missing
+# alloc feature in the codec and info tests.
+split_codec = { path = "split_codec", features = ["split"] }

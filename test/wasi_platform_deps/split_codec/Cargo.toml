@@ -14,4 +14,4 @@ buffer = { path = "../buffer" }
 buffer = { path = "../buffer", optional = true }
 
 [features]
-alloc = ["buffer/alloc"]
+split = ["buffer/split"]
