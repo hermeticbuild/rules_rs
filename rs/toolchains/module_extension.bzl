@@ -386,7 +386,7 @@ def _toolchains_impl(mctx):
                     version = base_version,
                     iso_date = iso_date,
                     sha256 = _sha_for(tool, base_version, iso_date, exec_triple),
-                    rustc_sha256 = rustc_sha,
+                    rustc_anchor = "@{}//:BUILD.bazel".format(rustc_name),
                     urls = urls,
                 )
 

@@ -5,6 +5,7 @@ load(
     "@rules_rs//rs/experimental/miri:miri_test.bzl",
     "miri_test",
 )
+load("//:tool_rustc_lib_test.bzl", "miri_files", "tool_rustc_lib_test")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -83,4 +84,15 @@ rust_test(
     edition = "2024",
     target_compatible_with = NOT_WINDOWS,
     use_libtest_harness = False,
+)
+
+miri_files(
+    name = "miri_files",
+    tags = ["manual"],
+)
+
+tool_rustc_lib_test(
+    name = "miri_rustc_lib_test",
+    target_compatible_with = NOT_WINDOWS,
+    target_under_test = ":miri_files",
 )

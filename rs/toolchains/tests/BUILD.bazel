@@ -1,4 +1,5 @@
 load("@bazel_lib//:bzl_library.bzl", "bzl_library")
+load(":clippy_repository_test.bzl", "clippy_repository_test_suite")
 load(":declare_rustc_toolchains_test.bzl", "declare_rustc_toolchains_test_suite")
 load(":declare_tool_toolchains_test.bzl", "declare_tool_toolchains_test_suite")
 
@@ -8,9 +9,20 @@ filegroup(
     data = ["custom-cargo-version"],
 )
 
+clippy_repository_test_suite(name = "clippy_repository_tests")
+
 declare_rustc_toolchains_test_suite(name = "declare_rustc_toolchains_tests")
 
 declare_tool_toolchains_test_suite(name = "declare_tool_toolchains_tests")
+
+bzl_library(
+    name = "clippy_repository_test",
+    srcs = ["clippy_repository_test.bzl"],
+    deps = [
+        "@bazel_skylib//lib:unittest",
+        "@rust_toolchain_labels//:defs.bzl",
+    ],
+)
 
 bzl_library(
     name = "declare_rustc_toolchains_test",
