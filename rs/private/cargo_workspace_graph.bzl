@@ -629,7 +629,8 @@ def workspace_dep_data(
             if not bazel_target:
                 if not dep_path:
                     continue
-                bazel_target = "//" + bazel_package_for(workspace_package, relative_to_workspace(dep_path, repo_root))
+                dep_package = bazel_package_for(workspace_package, relative_to_workspace(dep_path, repo_root))
+                bazel_target = "//" + dep_package if dep_package else "//:" + dep["name"]
 
             if dep_path and normalize_path(dep_path) == package_manifest_dir:
                 continue

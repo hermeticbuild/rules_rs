@@ -578,6 +578,30 @@ def _workspace_members_outside_workspace_root_impl(ctx):
 
 workspace_members_outside_workspace_root_test = unittest.make(_workspace_members_outside_workspace_root_impl)
 
+def _root_package_self_dev_dependency_impl(ctx):
+    env = unittest.begin(ctx)
+    dep_data = _member_dep_data("/repo", "", [
+        _member("my-root", "/repo", [{"kind": "dev", "name": "my-root", "path": "/repo"}]),
+    ])
+    asserts.equals(env, [""], dep_data.keys())
+    asserts.equals(env, [], sorted(dep_data[""]["dev_deps"]))
+    asserts.equals(env, {}, dep_data[""]["aliases"])
+    return unittest.end(env)
+
+root_package_self_dev_dependency_test = unittest.make(_root_package_self_dev_dependency_impl)
+
+def _dependency_on_root_package_impl(ctx):
+    env = unittest.begin(ctx)
+    dep_data = _member_dep_data("/repo", "", [
+        _member("my-root", "/repo"),
+        _member("xtask", "/repo/xtask", [{"kind": None, "name": "my-root", "path": "/repo", "rename": "root"}]),
+    ])
+    asserts.equals(env, ["//:my-root"], sorted(dep_data["xtask"]["deps"]))
+    asserts.equals(env, {"//:my-root": "root"}, dep_data["xtask"]["aliases"])
+    return unittest.end(env)
+
+dependency_on_root_package_test = unittest.make(_dependency_on_root_package_impl)
+
 def _bazel_package_for_impl(ctx):
     env = unittest.begin(ctx)
     asserts.equals(env, "", bazel_package_for("", ""))
@@ -608,5 +632,7 @@ def cargo_workspace_graph_tests():
         split_lockfile_packages_finds_local_package_paths_test,
         optional_dependency_features_test,
         workspace_members_outside_workspace_root_test,
+        root_package_self_dev_dependency_test,
+        dependency_on_root_package_test,
         bazel_package_for_test,
     )
