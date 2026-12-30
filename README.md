@@ -685,6 +685,8 @@ mycrate = { path = ".", features = ["test-utils"] }
 
 If you need separate normal and test feature variants, model them as separate Bazel targets, with the test-only variant setting extra `crate_features` and `testonly = True`.
 
+If another workspace member depends on a package at the Bazel workspace root, `all_crate_deps()` returns `//:<cargo-package-name>`, so the root target must have the Cargo package's name.
+
 </details>
 
 <details>

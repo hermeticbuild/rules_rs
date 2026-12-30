@@ -1,5 +1,5 @@
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load(":cargo_workspace_graph.bzl", "cargo_platforms", "cargo_toml_dependencies", "cargo_toml_fact", "locked_dependency_versions", "new_feature_resolutions", "resolve_cargo_workspace_members", "resolve_package_facts", "select_dependency_version", "split_lockfile_packages")
+load(":cargo_workspace_graph.bzl", "bazel_package_for", "cargo_platforms", "cargo_toml_dependencies", "cargo_toml_fact", "locked_dependency_versions", "manifest_package_dir", "new_feature_resolutions", "resolve_cargo_workspace_members", "resolve_package_facts", "select_dependency_version", "split_lockfile_packages", "workspace_dep_data")
 load(":resolver.bzl", "resolve")
 
 def _select_dependency_version_uses_package_name_impl(ctx):
@@ -536,6 +536,84 @@ def _optional_dependency_features_impl(ctx):
 
 optional_dependency_features_test = unittest.make(_optional_dependency_features_impl)
 
+def _member(name, manifest_dir, dependencies = []):
+    return {
+        "dependencies": dependencies,
+        "manifest_path": manifest_dir + "/Cargo.toml",
+        "name": name,
+        "targets": [{"kind": ["bin"], "name": name, "src_path": manifest_dir + "/src/main.rs"}],
+        "version": "0.1.0",
+    }
+
+def _member_dep_data(repo_root, workspace_package, members):
+    return workspace_dep_data(
+        cargo_metadata = {"packages": members},
+        feature_resolutions_by_fq_crate = {},
+        platforms = cargo_platforms(["x86_64-unknown-linux-gnu"]),
+        repo_root = repo_root,
+        workspace_package = workspace_package,
+        use_legacy_rules_rust_platforms = False,
+    )
+
+def _workspace_members_outside_workspace_root_impl(ctx):
+    env = unittest.begin(ctx)
+
+    asserts.equals(env, "", manifest_package_dir("/repo/rust/Cargo.toml", "/repo/rust"))
+    asserts.equals(env, "crates/a", manifest_package_dir("/repo/rust/crates/a/Cargo.toml", "/repo/rust"))
+    asserts.equals(env, "../tools/b", manifest_package_dir("/repo/tools/b/Cargo.toml", "/repo/rust"))
+
+    dep_data = _member_dep_data("/repo/rust", "rust", [
+        _member("a", "/repo/rust/crates/a", [
+            {"kind": None, "name": "b", "path": "/repo/tools/b"},
+            {"kind": None, "name": "root", "path": "/repo/rust"},
+        ]),
+        _member("b", "/repo/tools/b"),
+        _member("root", "/repo/rust"),
+    ])
+
+    asserts.equals(env, ["rust", "rust/crates/a", "tools/b"], sorted(dep_data.keys()))
+    asserts.equals(env, ["//rust", "//tools/b"], sorted(dep_data["rust/crates/a"]["deps"]))
+    asserts.equals(env, {"b": "src/main.rs"}, dep_data["tools/b"]["binaries"])
+    return unittest.end(env)
+
+workspace_members_outside_workspace_root_test = unittest.make(_workspace_members_outside_workspace_root_impl)
+
+def _root_package_self_dev_dependency_impl(ctx):
+    env = unittest.begin(ctx)
+    dep_data = _member_dep_data("/repo", "", [
+        _member("my-root", "/repo", [{"kind": "dev", "name": "my-root", "path": "/repo"}]),
+    ])
+    asserts.equals(env, [""], dep_data.keys())
+    asserts.equals(env, [], sorted(dep_data[""]["dev_deps"]))
+    asserts.equals(env, {}, dep_data[""]["aliases"])
+    return unittest.end(env)
+
+root_package_self_dev_dependency_test = unittest.make(_root_package_self_dev_dependency_impl)
+
+def _dependency_on_root_package_impl(ctx):
+    env = unittest.begin(ctx)
+    dep_data = _member_dep_data("/repo", "", [
+        _member("my-root", "/repo"),
+        _member("xtask", "/repo/xtask", [{"kind": None, "name": "my-root", "path": "/repo", "rename": "root"}]),
+    ])
+    asserts.equals(env, ["//:my-root"], sorted(dep_data["xtask"]["deps"]))
+    asserts.equals(env, {"//:my-root": "root"}, dep_data["xtask"]["aliases"])
+    return unittest.end(env)
+
+dependency_on_root_package_test = unittest.make(_dependency_on_root_package_impl)
+
+def _bazel_package_for_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(env, "", bazel_package_for("", ""))
+    asserts.equals(env, "", bazel_package_for("", "."))
+    asserts.equals(env, "", bazel_package_for("rust", ".."))
+    asserts.equals(env, "rust", bazel_package_for("rust", "."))
+    asserts.equals(env, "tools/b", bazel_package_for("rust", "../tools/b"))
+    asserts.equals(env, "rust/crates/a", bazel_package_for("rust", "crates/a"))
+    return unittest.end(env)
+
+bazel_package_for_test = unittest.make(_bazel_package_for_impl)
+
 def cargo_workspace_graph_tests():
     return unittest.suite(
         "cargo_workspace_graph_tests",
@@ -553,4 +631,8 @@ def cargo_workspace_graph_tests():
         select_dependency_version_uses_req_for_duplicate_versions_test,
         split_lockfile_packages_finds_local_package_paths_test,
         optional_dependency_features_test,
+        workspace_members_outside_workspace_root_test,
+        root_package_self_dev_dependency_test,
+        dependency_on_root_package_test,
+        bazel_package_for_test,
     )
