@@ -232,11 +232,16 @@ def declare_rustc_toolchains(
                 "@platforms//os:ios": ["-lSystem", "-lobjc", "-Wl,-framework,Security", "-Wl,-framework,Foundation", "-lresolv"],
                 "@llvm//constraints/windows/abi:gnu": ["-lws2_32", "-luserenv", "-lbcrypt", "-lntdll", "-lsynchronization"],
                 "@llvm//constraints/windows/abi:gnullvm": ["-lws2_32", "-luserenv", "-lbcrypt", "-lntdll", "-lsynchronization"],
+                # std imports from ntdll, kernel32 and, since Rust 1.100, synchronization. Only kernel32
+                # is a default library, via the CRT's /DEFAULTLIB directives, which /NODEFAULTLIB drops.
                 "@llvm//constraints/windows/abi:msvc": [
                     "advapi32.lib",
                     "ws2_32.lib",
                     "userenv.lib",
                     "Bcrypt.lib",
+                    "ntdll.lib",
+                    "kernel32.lib",
+                    "synchronization.lib",
                 ],
                 "//conditions:default": [],
             }),
