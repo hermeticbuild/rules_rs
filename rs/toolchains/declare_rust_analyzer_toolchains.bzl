@@ -14,6 +14,7 @@ def declare_rust_analyzer_toolchains(
         *,
         version,
         rust_analyzer_version,
+        target_settings = [],
         execs = SUPPORTED_EXEC_TRIPLES):
     version_key = sanitize_version(version)
     rust_analyzer_version_key = sanitize_version(rust_analyzer_version)
@@ -57,7 +58,7 @@ def declare_rust_analyzer_toolchains(
             target_compatible_with = [],
             target_settings = [
                 "@rules_rust//rust/toolchain/channel:" + channel,
-            ],
+            ] + target_settings,
             toolchain = rust_analyzer_toolchain_name,
             toolchain_type = "@rules_rust//rust/rust_analyzer:toolchain_type",
             visibility = ["//visibility:public"],

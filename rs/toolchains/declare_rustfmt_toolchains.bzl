@@ -9,6 +9,7 @@ def declare_rustfmt_toolchains(
         version,
         rustfmt_version,
         edition,
+        target_settings = [],
         execs = SUPPORTED_EXEC_TRIPLES):
     version_key = sanitize_version(version)
     rustfmt_version_key = sanitize_version(rustfmt_version)
@@ -45,7 +46,7 @@ def declare_rustfmt_toolchains(
             target_compatible_with = [],
             target_settings = [
                 "@rules_rust//rust/toolchain/channel:" + channel,
-            ],
+            ] + target_settings,
             toolchain = rustfmt_toolchain_name,
             toolchain_type = "@rules_rust//rust/rustfmt:toolchain_type",
             visibility = ["//visibility:public"],
