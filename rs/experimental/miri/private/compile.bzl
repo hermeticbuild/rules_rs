@@ -10,6 +10,7 @@ load(
     "CrateInfo",
     "DepInfo",
     "DepVariantInfo",
+    "ProcMacroExecInfo",
     "TestCrateInfo",
 )
 load("@rules_rust//rust/private:rustc.bzl", "rustc_compile")
@@ -295,9 +296,10 @@ def _miri_host_compile_action(ctx, crate):
         skip_expanding_rustc_env = True,
     )
 
-    transitive_inputs = [result.compile_inputs]
-    if crate.type == "proc-macro":
-        transitive_inputs.append(crate.data)
+    # A proc macro only needs its dylib and data downstream. Its compile inputs
+    # include the exec toolchain's sysroot, which would shadow the target
+    # sysroot at the same runfiles path when the macro comes from an exec build.
+    transitive_inputs = [crate.data] if crate.type == "proc-macro" else [result.compile_inputs]
 
     return struct(
         crate_info = result.crate_info,
@@ -308,6 +310,13 @@ def _miri_host_compile_action(ctx, crate):
     )
 
 def _miri_compile_aspect_impl(target, ctx):
+    # rust_proc_macro_exec forwards to the exec-built crate named by `actual`.
+    if ProcMacroExecInfo in target:
+        actual = ctx.rule.attr.actual
+        if type(actual) == "list":
+            actual = actual[0]
+        return [actual[MiriCrateInfo]] if MiriCrateInfo in actual else []
+
     crate = _crate_provider(target)
     if not crate or crate.type not in ("lib", "rlib", "proc-macro"):
         return []
@@ -320,7 +329,7 @@ def _miri_compile_aspect_impl(target, ctx):
 
 miri_compile_aspect = aspect(
     implementation = _miri_compile_aspect_impl,
-    attr_aspects = ["deps", "proc_macro_deps"],
+    attr_aspects = ["deps", "proc_macro_deps", "actual"],
     fragments = ["cpp"],
     toolchains = [
         MIRI_TOOLCHAIN_TYPE,
