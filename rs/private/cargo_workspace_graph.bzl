@@ -513,7 +513,9 @@ def resolve_cargo_workspace_members(
                 fail("Resolved %s dependency %s but no crate metadata was available" % (package["name"], dep_fq))
 
             match = _match_target(dep.get("target"), platforms)
-            resolution.feature_seeds.append((features, match.mask))
+            if not dep.get("optional"):
+                # The resolver adds an optional dependency's features once it is enabled.
+                resolution.feature_seeds.append((features, match.mask))
             rename = dep.get("rename")
             if is_first_party_dep and not materialize_workspace_members:
                 # This member binds the name to a target outside the hub.
