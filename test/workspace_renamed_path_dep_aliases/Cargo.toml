@@ -1,3 +1,6 @@
 [workspace]
-members = ["consumer", "dep-crate"]
+members = ["consumer", "dep-crate", "patch-consumer"]
 resolver = "2"
+
+[patch.crates-io]
+dep-crate = { path = "dep-crate" }

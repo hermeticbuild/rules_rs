@@ -1,0 +1,4 @@
+[workspace]
+members = ["root-member"]
+exclude = ["alpha", "bravo", "bravo-member"]
+resolver = "2"

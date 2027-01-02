@@ -1,0 +1,14 @@
+[package]
+name = "lib"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+codec = "0.1"
+
+[workspace]
+members = ["codec"]
+
+# The hub must find the member in this module, not in the root module.
+[patch.crates-io]
+codec = { path = "codec" }

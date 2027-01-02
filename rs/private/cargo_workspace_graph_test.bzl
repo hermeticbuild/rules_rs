@@ -272,14 +272,14 @@ def _resolve_package_facts_attaches_feature_resolutions_impl(ctx):
 
 resolve_package_facts_attaches_feature_resolutions_test = unittest.make(_resolve_package_facts_attaches_feature_resolutions_impl)
 
-def _resolve_handles_dependency_chains_deeper_than_previous_round_limit_impl(ctx):
+def _resolve_handles_deep_dependency_chains_impl(ctx):
     env = unittest.begin(ctx)
 
     triple = "x86_64-unknown-linux-gnu"
     triples = [triple]
     packages = []
     resolutions = []
-    for index in range(60):
+    for index in range(300):
         name = "chain-%s" % index
         possible_deps = []
         if index:
@@ -309,7 +309,7 @@ def _resolve_handles_dependency_chains_deeper_than_previous_round_limit_impl(ctx
     asserts.equals(env, ["//chain-0"], sorted(resolutions[1].deps[triple]))
     return unittest.end(env)
 
-resolve_handles_dependency_chains_deeper_than_previous_round_limit_test = unittest.make(_resolve_handles_dependency_chains_deeper_than_previous_round_limit_impl)
+resolve_handles_deep_dependency_chains_test = unittest.make(_resolve_handles_deep_dependency_chains_impl)
 
 def _platform_bits_impl(ctx):
     env = unittest.begin(ctx)
@@ -536,6 +536,112 @@ def _optional_dependency_features_impl(ctx):
 
 optional_dependency_features_test = unittest.make(_optional_dependency_features_impl)
 
+def _undeclared_default_feature_impl(ctx):
+    env = unittest.begin(ctx)
+    triple = "x86_64-unknown-linux-gnu"
+    log = {"name": "default", "package": "log", "default_features": False}
+
+    # The metadata of a crate can lack a `default` feature that Cargo enables, so the crate still gets it.
+    for name, codec, requested, expected, deps, log_features in [
+        # The index can be that of another registry, where the same version has no `default`.
+        ("other registry", {"features": {"spi": []}}, ["spi"], ["default", "spi"], [], []),
+        # cargo_toml_fact() ignores this spelling of `build-dependencies`, which Cargo accepts in edition 2018.
+        ("build_dependencies", cargo_toml_fact({
+            "package": {"name": "codec"},
+            "target": {"cfg(windows)": {"build_dependencies": {"default": {"package": "log", "version": "1", "optional": True}}}},
+        }), [], ["default"], [], []),
+        ("placeholder crate", {"dependencies": [
+            {"name": "default", "package": "rustc-std-workspace-core", "optional": True},
+        ]}, [], ["default"], [], []),
+        ("repeated dependency", {
+            "dependencies": [log | {"optional": True}, log | {"target": "cfg(unix)"}],
+            "features": {"backend": ["dep:default"], "structured": ["default?/kv"]},
+        }, ["structured"], ["default", "structured"], ["//log-1"], ["kv"]),
+        # Cargo.lock omits an optional dependency that nothing enables, even if a feature has its name.
+        ("not in Cargo.lock", {"dependencies": [{"name": "tokio", "optional": True}]}, ["tokio"], ["default", "tokio"], [], []),
+    ]:
+        packages = [{"name": "codec", "version": "1"}, {"name": "consumer", "version": "1"}, {"name": "log", "version": "1"}]
+        resolved = resolve_package_facts(packages, {
+            "codec-1": codec,
+            "consumer-1": {"dependencies": [{"name": "codec", "features": requested}]},
+            "log-1": {},
+        })
+        resolve_cargo_workspace_members(
+            None,
+            cargo_metadata = {"packages": []},
+            packages = packages,
+            workspace_members = [],
+            package_resolution = resolved,
+            annotations = {},
+            platforms = cargo_platforms([triple]),
+            materialize_workspace_members = False,
+        )
+        codec, _, log_resolution = [package["feature_resolutions"] for package in packages]
+        asserts.equals(env, expected, codec.features_enabled[triple], name)
+        asserts.equals(env, deps, codec.deps[triple], name)
+        asserts.equals(env, log_features, log_resolution.features_enabled[triple], name)
+    return unittest.end(env)
+
+undeclared_default_feature_test = unittest.make(_undeclared_default_feature_impl)
+
+def _repeated_dependency_features_impl(ctx):
+    env = unittest.begin(ctx)
+    linux = "x86_64-unknown-linux-gnu"
+    windows = "x86_64-pc-windows-msvc"
+    codec = {"name": "codec", "default_features": False}
+    other = codec | {"package": "other"}
+    build = {"kind": "build"}
+    optional = {"optional": True}
+    unix = {"target": "cfg(unix)"}
+
+    # Each crate declares dependencies called `codec`, and `default` is enabled. Listed are the features
+    # of `codec`, `other` and the crate itself on Linux, and whether it uses `codec` and `other`.
+    for name, dependencies, features, expected in [
+        # Only the first one that matches the platform gets the feature, and the others are not enabled.
+        ("build dependency for one platform", [codec, codec | build | optional | unix], {"default": ["codec/std"]}, (["std"], [], ["default"], ["codec"])),
+        ("no_std library", [codec, codec | build | optional | {"features": ["std"]}], {"default": ["codec/alloc"]}, (["alloc"], [], ["default"], ["codec"])),
+        ("unused library", [other, codec | unix], {"default": ["codec/trace"]}, ([], ["trace"], ["default"], ["codec", "other"])),
+        ("host library", [other, codec | build], {"default": ["codec/trace"]}, ([], ["trace"], ["default"], ["codec", "other"])),
+        ("unused optional library", [other, codec | optional | unix | {"features": ["trace"]}], {"default": ["codec/std"]}, ([], ["std"], ["default"], ["other"])),
+        ("optional host library", [other, codec | build | optional | {"features": ["trace"]}], {"default": ["codec/std"]}, ([], ["std"], ["default"], ["other"])),
+        # `codec/std` in a feature called `codec` also enables the optional dependency.
+        ("optional second", [codec, codec | optional | unix | {"features": ["kv"]}], {"default": ["codec"], "codec": ["codec/std"], "hide": ["dep:codec"]}, (["kv", "std"], [], ["codec", "default"], ["codec"])),
+        ("optional first", [codec | optional | unix | {"features": ["kv"]}, codec], {"default": ["codec"], "codec": ["codec/std"], "hide": ["dep:codec"]}, (["kv", "std"], [], ["codec", "default"], ["codec"])),
+        ("weak, optional second", [codec, codec | optional | unix], {"default": ["codec"], "codec": ["codec?/std"], "hide": ["dep:codec"]}, (["std"], [], ["codec", "default"], ["codec"])),
+        ("weak, optional first", [codec | optional | unix, codec], {"default": ["codec"], "codec": ["codec?/std"], "hide": ["dep:codec"]}, (["std"], [], ["codec", "default"], ["codec"])),
+        # The order within a feature does not matter.
+        ("weak before dep:", [other | optional, codec | build], {"default": ["codec?/trace", "dep:codec"]}, ([], ["trace"], ["default"], ["codec", "other"])),
+        ("weak after dep:", [other | optional, codec | build], {"default": ["dep:codec", "codec?/trace"]}, ([], ["trace"], ["default"], ["codec", "other"])),
+        # The resolver does not see the dev dependency that needs these features. They are only there
+        # because it takes the feature `codec` for the optional dependency, which Cargo does not enable.
+        ("required for tests", [codec | optional | {"default_features": True}, codec | {"kind": "dev"}], {"default": ["codec"], "codec": ["codec?/kv"], "hide": ["dep:codec"]}, (["default", "kv"], [], ["codec", "default"], ["codec"])),
+    ]:
+        packages = [{"name": "codec", "version": "1"}, {"name": "other", "version": "1"}, {"name": "consumer", "version": "1"}]
+        resolved = resolve_package_facts(packages, {
+            "codec-1": {"features": {"default": []}},
+            "other-1": {},
+            "consumer-1": {"dependencies": dependencies, "features": features},
+        })
+        resolve_cargo_workspace_members(
+            None,
+            cargo_metadata = {"packages": []},
+            packages = packages,
+            workspace_members = [],
+            package_resolution = resolved,
+            annotations = {"consumer": {"*": struct(crate_features = ["default"], crate_features_select = {})}},
+            platforms = cargo_platforms([linux, windows]),
+            materialize_workspace_members = False,
+        )
+        resolutions = [package["feature_resolutions"] for package in packages]
+        consumer = resolutions[2]
+        asserts.equals(env, expected, tuple([
+            [feature for feature in resolution.features_enabled[linux] if not feature.startswith("dep:")]
+            for resolution in resolutions
+        ] + [sorted([dep.removeprefix("//").removesuffix("-1") for dep in depset(consumer.deps[linux] + consumer.build_deps[linux]).to_list()])]), name)
+    return unittest.end(env)
+
+repeated_dependency_features_test = unittest.make(_repeated_dependency_features_impl)
+
 def cargo_workspace_graph_tests():
     return unittest.suite(
         "cargo_workspace_graph_tests",
@@ -545,7 +651,7 @@ def cargo_workspace_graph_tests():
         negated_feature_cfg_order_test,
         cargo_toml_dependencies_handles_workspace_inheritance_test,
         cargo_toml_dependencies_normalizes_dependency_specs_test,
-        resolve_handles_dependency_chains_deeper_than_previous_round_limit_test,
+        resolve_handles_deep_dependency_chains_test,
         resolve_cargo_workspace_members_ignores_weak_features_for_unresolved_optional_deps_test,
         workspace_members_use_different_versions_for_same_name_test,
         resolve_package_facts_attaches_feature_resolutions_test,
@@ -553,4 +659,6 @@ def cargo_workspace_graph_tests():
         select_dependency_version_uses_req_for_duplicate_versions_test,
         split_lockfile_packages_finds_local_package_paths_test,
         optional_dependency_features_test,
+        undeclared_default_feature_test,
+        repeated_dependency_features_test,
     )
