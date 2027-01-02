@@ -1,0 +1,14 @@
+[package]
+name = "info"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+
+[lib]
+
+[dependencies]
+buffer = { path = "../buffer", optional = true }
+
+[features]
+new-name = ["dep:buffer"]
+old-name = ["buffer?/alloc"]

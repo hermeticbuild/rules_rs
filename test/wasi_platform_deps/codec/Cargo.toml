@@ -1,0 +1,12 @@
+[package]
+name = "codec"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+
+[dependencies]
+buffer = { path = "../buffer", optional = true }
+
+[features]
+alloc = ["buffer?/alloc"]

@@ -389,6 +389,7 @@ bzl_library(
     name = "cfg_parser",
     srcs = ["cfg_parser.bzl"],
     visibility = ["//rs:__subpackages__"],
+    deps = [":semver"],
 )
 
 bzl_library(

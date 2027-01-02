@@ -1,6 +1,8 @@
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load(":cargo_workspace_graph.bzl", "cargo_platforms", "cargo_toml_dependencies", "cargo_toml_fact", "locked_dependency_versions", "new_feature_resolutions", "resolve_cargo_workspace_members", "resolve_package_facts", "select_dependency_version", "split_lockfile_packages")
+load(":cargo_workspace_graph.bzl", "cargo_platforms", "cargo_toml_dependencies", "cargo_toml_fact", "locked_dependency_versions", "new_feature_resolutions", "resolve_cargo_workspace_members", "resolve_package_facts", "select_dependency_version", "split_lockfile_packages", "workspace_dep_data")
+load(":repository_utils.bzl", "render_select", "render_select_build_script_env")
 load(":resolver.bzl", "resolve")
+load(":select_utils.bzl", "platform_label")
 
 def _select_dependency_version_uses_package_name_impl(ctx):
     env = unittest.begin(ctx)
@@ -322,11 +324,11 @@ def _platform_bits_impl(ctx):
 
 platform_bits_test = unittest.make(_platform_bits_impl)
 
-def _resolve_codec_dependency(triples, dependency, features, crate_features_select, crate_features = []):
+def _resolve_codec_dependency(triples, dependencies, features, crate_features_select, crate_features = [], use_legacy_rules_rust_platforms = False):
     packages = [{"name": "codec", "version": "1"}, {"name": "consumer", "version": "1"}]
     resolved = resolve_package_facts(packages, {
         "codec-1": {},
-        "consumer-1": {"dependencies": [dependency], "features": features},
+        "consumer-1": {"dependencies": dependencies, "features": features},
     })
     resolve_cargo_workspace_members(
         None,
@@ -335,7 +337,7 @@ def _resolve_codec_dependency(triples, dependency, features, crate_features_sele
         workspace_members = [],
         package_resolution = resolved,
         annotations = {"consumer": {"*": struct(crate_features = crate_features, crate_features_select = crate_features_select)}},
-        platforms = cargo_platforms(triples),
+        platforms = cargo_platforms(triples, use_legacy_rules_rust_platforms = use_legacy_rules_rust_platforms),
         materialize_workspace_members = False,
     )
     return packages[0]["feature_resolutions"], packages[1]["feature_resolutions"]
@@ -347,13 +349,13 @@ def _late_optional_feature_impl(ctx):
     windows = "x86_64-pc-windows-msvc"
     codec, consumer = _resolve_codec_dependency(
         [linux, macos, windows],
-        dependency = {
+        dependencies = [{
             "name": "backend",
             "package": "codec",
             "optional": True,
             "default_features": False,
             "target": 'cfg(feature = "ready")',
-        },
+        }],
         features = {"forward": ["backend?/simd"], "later": ["next"], "next": ["ready"]},
         crate_features_select = {linux: ["ready"], macos: ["later"]},
         crate_features = ["forward", "dep:backend"],
@@ -374,7 +376,7 @@ def _negated_feature_cfg_order_impl(ctx):
     windows = "x86_64-pc-windows-msvc"
     codec, consumer = _resolve_codec_dependency(
         [linux, windows],
-        dependency = {"name": "codec", "default_features": False, "target": 'cfg(not(feature = "off"))'},
+        dependencies = [{"name": "codec", "default_features": False, "target": 'cfg(not(feature = "off"))'}],
         features = {"forward": ["codec/simd"], "disable": ["off"], "first": ["forward", "disable"], "last": ["disable", "forward"]},
         crate_features_select = {windows: ["last"], linux: ["first"]},
     )
@@ -536,6 +538,254 @@ def _optional_dependency_features_impl(ctx):
 
 optional_dependency_features_test = unittest.make(_optional_dependency_features_impl)
 
+def _wasi_dep_data(triples, targets, use_legacy_rules_rust_platforms = False, rust_version = ""):
+    return workspace_dep_data(
+        cargo_metadata = {"packages": [{
+            "dependencies": [
+                {"bazel_target": "//:" + name, "kind": None, "name": name, "target": target}
+                for name, target in targets.items()
+            ],
+            "manifest_path": "/repo/Cargo.toml",
+            "name": "consumer",
+            "version": "1.0.0",
+        }]},
+        feature_resolutions_by_fq_crate = {},
+        platforms = cargo_platforms(triples, rust_version, use_legacy_rules_rust_platforms),
+        repo_root = "/repo",
+        use_legacy_rules_rust_platforms = use_legacy_rules_rust_platforms,
+        workspace_package = "",
+    )[""]
+
+def _wasip1_target_env_follows_rust_version_impl(ctx):
+    env = unittest.begin(ctx)
+    linux = "x86_64-unknown-linux-gnu"
+    targets = {
+        "empty_env": 'cfg(all(target_os = "wasi", target_env = ""))',
+        "p1_env": 'cfg(all(target_os = "wasi", target_env = "p1"))',
+    }
+    for rust_version, dep in [("1.80.1", "//:empty_env"), ("1.81.0", "//:p1_env"), ("", "//:p1_env")]:
+        data = _wasi_dep_data([linux, "wasm32-wasip1"], targets, rust_version = rust_version)
+        asserts.equals(env, {str(Label("//rs/platforms/config:wasm32-wasip1")): [dep]}, data["deps_by_platform"])
+    return unittest.end(env)
+
+wasip1_target_env_follows_rust_version_test = unittest.make(_wasip1_target_env_follows_rust_version_impl)
+
+def _legacy_wasip1_labels_are_unambiguous_impl(ctx):
+    env = unittest.begin(ctx)
+    linux = "x86_64-unknown-linux-gnu"
+    targets = {
+        "helper": 'cfg(any(target_os = "none", target_os = "wasi"))',
+        "linux_only": 'cfg(target_os = "linux")',
+        "single": "wasm32-wasip1",
+        "single_wasi": "wasm32-wasi",
+    }
+
+    # Both triples need settings that test for threads, because the rules_rust ones are identical.
+    # wasm32-wasi is another name for wasm32-wasip1. The labels of rules_rs must be canonical,
+    # because the consumer can give the module another name.
+    for plain_triples, plain_deps in [
+        (["wasm32-wasip1"], ["//:helper", "//:single"]),
+        (["wasm32-wasi"], ["//:helper", "//:single_wasi"]),
+        (["wasm32-wasi", "wasm32-wasip1"], ["//:helper", "//:single", "//:single_wasi"]),
+    ]:
+        triples = [linux] + plain_triples + ["wasm32-wasip1-threads"]
+        data = _wasi_dep_data(triples, targets, use_legacy_rules_rust_platforms = True)
+        asserts.equals(env, {
+            str(Label("//rs/platforms/config:wasm32-wasi-fallback")): plain_deps,
+            str(Label("//rs/platforms/config:wasm32-wasip1-threads")): ["//:helper"],
+            "@rules_rust//rust/platform:wasm32-wasip2": [],
+            "@rules_rust//rust/platform:x86_64-unknown-linux-gnu": ["//:linux_only"],
+        }, data["deps_by_platform"])
+
+        # The threaded target must not use the plain branch when it has no items itself.
+        data = _wasi_dep_data(triples, {"single": plain_triples[0]}, use_legacy_rules_rust_platforms = True)
+        asserts.equals(env, {
+            str(Label("//rs/platforms/config:wasm32-wasi-fallback")): ["//:single"],
+            str(Label("//rs/platforms/config:wasm32-wasip1-threads")): [],
+            "@rules_rust//rust/platform:wasm32-wasip2": [],
+        }, data["deps_by_platform"])
+
+        # Generated repositories use the same rules_rust as rules_rs.
+        for triple in plain_triples:
+            asserts.equals(env, str(Label("//rs/platforms/config:wasm32-wasip1")), platform_label(triple, True, triples))
+
+    # Two triples with one label must not render a dict with duplicate keys.
+    triples = ["wasm32-wasi", "wasm32-wasip1", "wasm32-wasip1-threads"]
+    _, rendered = render_select([], {"wasm32-wasi": ["//:a"], "wasm32-wasip1": ["//:b"], "wasm32-wasip1-threads": []}, True, triples)
+    asserts.equals(env, 1, rendered.count(str(Label("//rs/platforms/config:wasm32-wasip1")) + '"'))
+    asserts.true(env, '["//:a", "//:b"]' in rendered)
+
+    # The plain names are ambiguous with each other too, without the threaded triple.
+    triples = [linux, "wasm32-wasi", "wasm32-wasip1", "wasm32-wasip2"]
+    plain_label = "@rules_rust//rust/platform:wasm32-wasip1"
+    data = _wasi_dep_data(triples, targets, use_legacy_rules_rust_platforms = True)
+    asserts.equals(env, {
+        plain_label: ["//:helper", "//:single", "//:single_wasi"],
+        "@rules_rust//rust/platform:wasm32-wasip2": ["//:helper"],
+        "@rules_rust//rust/platform:x86_64-unknown-linux-gnu": ["//:linux_only"],
+    }, data["deps_by_platform"])
+    _, rendered = render_select([], {linux: [], "wasm32-wasi": ["//:a"], "wasm32-wasip1": ["//:b"]}, True, triples)
+    asserts.equals(env, 1, rendered.count(plain_label + '"'))
+    asserts.true(env, '["//:a", "//:b"]' in rendered)
+    asserts.false(env, "wasm32-wasi\"" in rendered)
+    rendered = render_select_build_script_env({"wasm32-wasi": '{"A": "1"}', "wasm32-wasip1": '{"B": "2"}'}, True, triples)
+    asserts.true(env, '"%s": {"A": "1"} | {"B": "2"}' % plain_label in rendered)
+
+    # The rules_rs settings do not match wasm32-wasi and wasm32-wasip1 alike.
+    _, rendered = render_select([], {linux: [], "wasm32-wasi": ["//:a"], "wasm32-wasip1": ["//:b"]}, False, triples)
+    asserts.true(env, str(Label("//rs/platforms/config:wasm32-wasip1")) + '": ["//:b"]' in rendered)
+
+    # One triple alone is not ambiguous, so it keeps the rules_rust setting.
+    for triple, deps in [("wasm32-wasi", ["//:helper", "//:single_wasi"]), ("wasm32-wasip1", ["//:helper", "//:single"]), ("wasm32-wasip1-threads", ["//:helper"])]:
+        data = _wasi_dep_data([linux, triple, "wasm32-wasip2"], targets, use_legacy_rules_rust_platforms = True)
+        asserts.equals(env, {
+            "@rules_rust//rust/platform:" + triple: deps,
+            "@rules_rust//rust/platform:wasm32-wasip2": ["//:helper"],
+            "@rules_rust//rust/platform:x86_64-unknown-linux-gnu": ["//:linux_only"],
+        }, data["deps_by_platform"])
+    return unittest.end(env)
+
+legacy_wasip1_labels_are_unambiguous_test = unittest.make(_legacy_wasip1_labels_are_unambiguous_impl)
+
+def _legacy_wasi_annotation_with_unlisted_name_impl(ctx):
+    env = unittest.begin(ctx)
+    linux = "x86_64-unknown-linux-gnu"
+    threads = "wasm32-wasip1-threads"
+
+    # A shared annotation can name both spellings when the hub lists only one of them.
+    for hub_triple in ["wasm32-wasi", "wasm32-wasip1"]:
+        for triples, label in [
+            ([linux, hub_triple, threads], str(Label("//rs/platforms/config:wasm32-wasip1"))),
+            ([linux, hub_triple], "@rules_rust//rust/platform:wasm32-wasip1"),
+        ]:
+            flags = {triple: [] for triple in triples} | {"wasm32-wasi": ["--cfg=a"], "wasm32-wasip1": ["--cfg=a"]}
+            _, rendered = render_select([], flags, True, triples)
+            asserts.equals(env, 1, rendered.count("--cfg=a"))
+            asserts.true(env, '"%s": ["--cfg=a"]' % label in rendered)
+
+            rendered = render_select_build_script_env({"wasm32-wasi": '{"A": "1"}', "wasm32-wasip1": '{"A": "1"}'}, True, triples)
+            asserts.equals(env, 1, rendered.count('{"A": "1"}'))
+            asserts.true(env, '"%s": {"A": "1"}' % label in rendered)
+    return unittest.end(env)
+
+legacy_wasi_annotation_with_unlisted_name_test = unittest.make(_legacy_wasi_annotation_with_unlisted_name_impl)
+
+def _legacy_plain_wasi_names_resolve_together_impl(ctx):
+    env = unittest.begin(ctx)
+    linux = "x86_64-unknown-linux-gnu"
+    threads = "wasm32-wasip1-threads"
+    plain_triples = ["wasm32-wasi", "wasm32-wasip1"]
+    triples = [linux] + plain_triples + [threads]
+    optional = {"name": "codec", "optional": True, "default_features": False}
+    split_features = {"wasm32-wasi": ["codec"], "wasm32-wasip1": ["alloc"]}
+
+    for kind in ["normal", "build"]:
+        # One name enables the dependency and the other forwards a feature to it.
+        for target in [None, 'cfg(all(target_env = "", feature = "alloc"))', 'cfg(all(target_env = "p1", feature = "alloc"))']:
+            for legacy in [True, False]:
+                codec, consumer = _resolve_codec_dependency(
+                    triples,
+                    dependencies = [optional | {"kind": kind, "target": target}],
+                    features = {"alloc": ["codec?/alloc"], "codec": ["dep:codec"]},
+                    crate_features_select = split_features,
+                    use_legacy_rules_rust_platforms = legacy,
+                )
+                deps = consumer.build_deps if kind == "build" else consumer.deps
+                for triple in plain_triples:
+                    asserts.equals(env, ["alloc"] if legacy else [], codec.features_enabled[triple])
+                    if legacy:
+                        asserts.equals(env, ["//codec-1"], deps[triple])
+                        asserts.equals(env, ["alloc", "codec", "dep:codec"], consumer.features_enabled[triple])
+                for triple in [linux, threads]:
+                    asserts.equals(env, [], codec.features_enabled[triple])
+                    asserts.equals(env, [], deps[triple])
+
+        # A disabled optional dependency of one name must not hide a required one of the other.
+        codec, _ = _resolve_codec_dependency(
+            triples,
+            dependencies = [
+                optional | {"kind": kind, "target": "wasm32-wasi"},
+                {"name": "codec", "default_features": False, "kind": kind, "target": "wasm32-wasip1"},
+            ],
+            features = {"alloc": ["codec?/alloc"]},
+            crate_features_select = {"wasm32-wasip1": ["alloc"]},
+            use_legacy_rules_rust_platforms = True,
+        )
+        asserts.equals(env, ["alloc"], codec.features_enabled["wasm32-wasip1"])
+    return unittest.end(env)
+
+legacy_plain_wasi_names_resolve_together_test = unittest.make(_legacy_plain_wasi_names_resolve_together_impl)
+
+def _legacy_wasi_required_and_optional_dependency_impl(ctx):
+    env = unittest.begin(ctx)
+    plain_triples = ["wasm32-wasi", "wasm32-wasip1"]
+    required = {"name": "codec", "default_features": False, "target": "wasm32-wasi"}
+    optional = required | {"optional": True, "target": "wasm32-wasip1"}
+
+    # The declaration of one name must not hide that of the other, in either order.
+    for kind in ["normal", "build"]:
+        for dependencies in [[required, optional], [optional, required]]:
+            codec, consumer = _resolve_codec_dependency(
+                ["x86_64-unknown-linux-gnu"] + plain_triples,
+                dependencies = [dep | {"kind": kind} for dep in dependencies],
+                features = {"alloc": ["codec/alloc"], "codec": ["dep:codec"]},
+                crate_features_select = {triple: ["alloc"] for triple in plain_triples},
+                use_legacy_rules_rust_platforms = True,
+            )
+            for triple in plain_triples:
+                asserts.equals(env, ["alloc"], codec.features_enabled[triple])
+                asserts.equals(env, ["alloc", "codec", "dep:codec"], consumer.features_enabled[triple])
+
+    # Both names get a dependency that only one of them declares.
+    _, consumer = _resolve_codec_dependency(
+        plain_triples,
+        dependencies = [required],
+        features = {},
+        crate_features_select = {},
+        use_legacy_rules_rust_platforms = True,
+    )
+    for triple in plain_triples:
+        asserts.equals(env, ["//codec-1"], consumer.deps[triple])
+    return unittest.end(env)
+
+legacy_wasi_required_and_optional_dependency_test = unittest.make(_legacy_wasi_required_and_optional_dependency_impl)
+
+def _weak_feature_order_impl(ctx):
+    env = unittest.begin(ctx)
+    linux = "x86_64-unknown-linux-gnu"
+
+    # A weak feature belongs to the first dependency with the name, even before that is enabled.
+    weak = "diag?/max_level_trace"
+    for default in [[weak, "dep:diag"], ["dep:diag", weak]]:
+        packages = [{"name": name, "version": "1"} for name in ["tracer", "logger", "consumer"]]
+        resolved = resolve_package_facts(packages, {
+            "consumer-1": {
+                "dependencies": [
+                    {"name": "diag", "package": "tracer", "optional": True, "default_features": False},
+                    {"name": "diag", "package": "logger", "kind": "build", "default_features": False},
+                ],
+                "features": {"default": default},
+            },
+            "logger-1": {},
+            "tracer-1": {},
+        })
+        resolve_cargo_workspace_members(
+            None,
+            cargo_metadata = {"packages": []},
+            packages = packages,
+            workspace_members = [],
+            package_resolution = resolved,
+            annotations = {"consumer": {"*": struct(crate_features = ["default"], crate_features_select = {})}},
+            platforms = cargo_platforms([linux]),
+            materialize_workspace_members = False,
+        )
+        tracer, logger, _ = [package["feature_resolutions"] for package in packages]
+        asserts.equals(env, ["max_level_trace"], tracer.features_enabled[linux])
+        asserts.equals(env, [], logger.features_enabled[linux])
+    return unittest.end(env)
+
+weak_feature_order_test = unittest.make(_weak_feature_order_impl)
+
 def cargo_workspace_graph_tests():
     return unittest.suite(
         "cargo_workspace_graph_tests",
@@ -553,4 +803,10 @@ def cargo_workspace_graph_tests():
         select_dependency_version_uses_req_for_duplicate_versions_test,
         split_lockfile_packages_finds_local_package_paths_test,
         optional_dependency_features_test,
+        wasip1_target_env_follows_rust_version_test,
+        legacy_wasip1_labels_are_unambiguous_test,
+        legacy_wasi_annotation_with_unlisted_name_test,
+        legacy_plain_wasi_names_resolve_together_test,
+        legacy_wasi_required_and_optional_dependency_test,
+        weak_feature_order_test,
     )

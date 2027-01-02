@@ -27,6 +27,7 @@ load("//rs/private:lint_flags.bzl", "cargo_toml_lint_flags", "workspace_cargo_to
 load("//rs/private:registry_config_repository.bzl", "registry_config_repository")
 load("//rs/private:registry_utils.bzl", "CRATES_IO_REGISTRY", "registry_config_repo_name", "resolve_registry_source")
 load("//rs/private:repository_utils.bzl", "render_select", "spoke_repo_name")
+load("//rs/private:select_utils.bzl", "consumer_platform_label")
 load("//rs/private:visibility.bzl", "visibility_with_internal_access")
 
 def _git_repo_remote_name(remote):
@@ -557,6 +558,7 @@ crate.annotation(
         [],
         workspace_resolution.workspace_dep_labels_by_triple,
         use_legacy_rules_rust_platforms,
+        platform_triples,
     )
 
     hub_contents.append(
@@ -581,7 +583,7 @@ filegroup(
     for target_name, lint_flags in lint_targets:
         hub_contents.append(_render_cargo_lints_target(target_name, lint_flags))
 
-    resolved_platforms = set([platform_label(triple, use_legacy_rules_rust_platforms) for triple in platform_triples])
+    resolved_platforms = set([platform_label(triple, use_legacy_rules_rust_platforms, platform_triples) for triple in platform_triples])
 
     files["BUILD.bazel"] = "\n".join(hub_contents)
     files["platforms.bzl"] = "RESOLVED_PLATFORMS = select(%s)\n" % repr({
@@ -598,10 +600,11 @@ filegroup(
         use_legacy_rules_rust_platforms = use_legacy_rules_rust_platforms,
         lint_configs = lint_configs,
     )
-    _write_package_data(files, dep_data, sorted(resolved_platforms), hub_name)
+    consumer_platforms = set([consumer_platform_label(triple, use_legacy_rules_rust_platforms, platform_triples) for triple in platform_triples])
+    _write_package_data(files, dep_data, sorted(consumer_platforms), hub_name)
     if not cfg.incompatible_no_root_crate_data:
         files["data.bzl"] = render_dep_data(dep_data)
-        files["defs.bzl"] = _render_root_defs(resolved_platforms, hub_name)
+        files["defs.bzl"] = _render_root_defs(consumer_platforms, hub_name)
 
     _hub_repo(name = hub_name, contents = files)
 
@@ -840,15 +843,15 @@ def _crate_impl(mctx):
 
     facts = {}
     git_repos = {}
-    platforms_by_triples = {}
+    platforms_by_key = {}
     for hub in hubs:
-        triples = tuple(hub.cfg.platform_triples)
-        if triples not in platforms_by_triples:
-            platforms_by_triples[triples] = cargo_platforms(triples)
+        platforms_key = (tuple(hub.cfg.platform_triples), hub.cfg.rust_version, hub.cfg.use_legacy_rules_rust_platforms)
+        if platforms_key not in platforms_by_key:
+            platforms_by_key[platforms_key] = cargo_platforms(*platforms_key)
         _generate_hub_and_spokes(
             mctx,
             hub,
-            platforms_by_triples[triples],
+            platforms_by_key[platforms_key],
             cargo_path = cargo_path,
             suggested_annotation_snippet_paths = suggested_annotation_snippet_paths,
             git_repos = git_repos,
@@ -960,6 +963,12 @@ _from_cargo = tag_class(
         "platform_triples": attr.string_list(
             mandatory = True,
             doc = "The set of triples to resolve for. They must correspond to the union of any exec/target platforms that will participate in your build.",
+        ),
+        "rust_version": attr.string(
+            doc = "The Rust release that builds this closure, e.g. `1.80.1`. Set this for releases older than 1.81, " +
+                  "which report an empty `target_env` for `wasm32-wasip1` and `wasm32-wasip1-threads` instead of `p1`. " +
+                  "Dated channels such as `nightly/2024-06-12` also work. " +
+                  "It selects the `cfg` values used to resolve dependencies, not the toolchain. Defaults to current Rust.",
         ),
         "use_legacy_rules_rust_platforms": attr.bool(
             doc = "If true, use the legacy rules_rust platforms. If false, use rules_rs platforms.",

@@ -16,7 +16,12 @@ def _cfg_platforms(ast, mask, features, platforms):
                 mask ^= bit
     return mask
 
-def _enable(state, name, mask, dirty):
+def _combine(mask, platforms):
+    # A request for one name of a target applies to its other name too.
+    return mask | platforms.combined_mask if mask & platforms.combined_mask else mask
+
+def _enable(state, name, mask, dirty, platforms):
+    mask = _combine(mask, platforms)
     previous = state.features.get(name, 0)
     added = mask & ~previous
     if not added:
@@ -34,7 +39,7 @@ def _resolve_features(state, states, dirty, platforms, debug):
         for implication in implications:
             dep_name, slash, feature = implication.partition("/")
             if not slash:
-                _enable(state, implication, mask, dirty)
+                _enable(state, implication, mask, dirty, platforms)
                 continue
 
             weak = dep_name.endswith("?")
@@ -52,9 +57,9 @@ def _resolve_features(state, states, dirty, platforms, debug):
                 optional = dep.get("optional")
                 if optional and weak:
                     matches &= features.get(dep_name, 0) | features.get("dep:" + dep_name, 0)
-                _enable(states[dep["package_index"]], feature, matches, dirty)
+                _enable(states[dep["package_index"]], feature, matches, dirty, platforms)
                 if optional and not weak:
-                    _enable(state, dep_name, matches, dirty)
+                    _enable(state, dep_name, matches, dirty, platforms)
                 if not unmatched:
                     break
             if debug and unmatched:
@@ -77,11 +82,11 @@ def _resolve_dependencies(state, pending, states, dirty, platforms):
 
         target = dep["bazel_target"]
         output = state.deps if dep.get("kind", "normal") == "normal" else state.build_deps
-        output[target] = output.get(target, 0) | active
+        output[target] = output.get(target, 0) | _combine(active, platforms)
         if "package" in dep:
             state.resolution.aliases[target] = name.replace("-", "_")
         for feature in dep.get("features", []):
-            _enable(states[dep["package_index"]], feature, active, dirty)
+            _enable(states[dep["package_index"]], feature, active, dirty, platforms)
     return remaining
 
 def _sorted_by_triple(masks, bits):
@@ -127,7 +132,7 @@ def resolve(mctx, packages, platforms, debug):
         states.append(state)
         for names, mask in resolution.feature_seeds:
             for name in names:
-                _enable(state, name, mask, dirty)
+                _enable(state, name, mask, dirty, platforms)
 
     for i in range(_MAX_ROUNDS):
         if mctx:

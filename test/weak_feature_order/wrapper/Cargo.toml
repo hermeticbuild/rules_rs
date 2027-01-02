@@ -1,0 +1,18 @@
+[package]
+name = "wrapper"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+
+[lib]
+
+[dependencies]
+diag = { package = "tracing", version = "=0.1.44", default-features = false, optional = true }
+
+[build-dependencies]
+diag = { package = "log", version = "=0.4.29" }
+
+# The order matters: the weak feature must come before the one that enables tracing.
+# If log gets max_level_trace, it conflicts with max_level_info and fails to compile.
+[features]
+default = ["diag?/max_level_trace", "dep:diag"]

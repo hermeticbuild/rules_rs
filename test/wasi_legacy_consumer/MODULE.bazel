@@ -1,0 +1,51 @@
+module(name = "wasi_legacy_consumer")
+
+bazel_dep(name = "bazel_skylib", version = "1.9.2")
+bazel_dep(name = "platforms", version = "1.1.0")
+
+# Not the copy that rules_rs uses, so its WASI version constraint is different.
+bazel_dep(name = "rules_rust", version = "0.75.0")
+bazel_dep(name = "rules_rs", version = "0.0.0", repo_name = "my_rs")
+
+crate = use_extension("@my_rs//rs:extensions.bzl", "crate")
+
+[
+    crate.from_cargo(
+        name = name,
+        cargo_lock = "//:Cargo.lock",
+        cargo_toml = "//:Cargo.toml",
+        incompatible_no_root_alias_targets = True,
+        incompatible_no_root_crate_data = True,
+        platform_triples = [
+            "aarch64-unknown-linux-gnu",
+            "x86_64-unknown-linux-gnu",
+        ] + wasi_triples,
+        use_legacy_rules_rust_platforms = True,
+    )
+    for name, wasi_triples in [
+        (
+            "wasi_legacy_consumer_wasip1",
+            [
+                "wasm32-wasip1",
+                "wasm32-wasip1-threads",
+                "wasm32-wasip2",
+            ],
+        ),
+        (
+            "wasi_legacy_consumer_wasi",
+            [
+                "wasm32-wasi",
+                "wasm32-wasip1-threads",
+            ],
+        ),
+        (
+            "wasi_legacy_consumer_both_plain",
+            [
+                "wasm32-wasi",
+                "wasm32-wasip1",
+            ],
+        ),
+    ]
+]
+
+use_repo(crate, "wasi_legacy_consumer_both_plain", "wasi_legacy_consumer_wasi", "wasi_legacy_consumer_wasip1")

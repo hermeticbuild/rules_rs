@@ -3,6 +3,16 @@ load("//rs/platforms/config:declare_config_settings.bzl", "declare_config_settin
 
 declare_config_settings()
 
+# Matches every WASI target. See consumer_platform_label in //rs/private:select_utils.bzl.
+config_setting(
+    name = "wasm32-wasi-fallback",
+    constraint_values = [
+        "@platforms//cpu:wasm32",
+        "@platforms//os:wasi",
+    ],
+    visibility = ["//visibility:public"],
+)
+
 bzl_library(
     name = "declare_config_settings",
     srcs = ["declare_config_settings.bzl"],

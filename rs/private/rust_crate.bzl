@@ -142,7 +142,7 @@ def rust_crate(
             # Only stamp out one target per triple when there are per-platform feature deltas.
             for triple in triples:
                 build_script_name = "_bs_" + triple
-                branches[platform_label(triple, use_legacy_rules_rust_platforms)] = build_script_name
+                branches[platform_label(triple, use_legacy_rules_rust_platforms, triples)] = build_script_name
 
                 build_script_kwargs_for_triple = dict(build_script_kwargs)
                 build_script_kwargs_for_triple["rustc_flags"] = build_script_kwargs["rustc_flags"] + [
@@ -214,7 +214,7 @@ def rust_crate(
             deps = deps,
             data = data,
             crate_features = crate_features + select(
-                {platform_label(k, use_legacy_rules_rust_platforms): v for k, v in conditional_crate_features.items()} |
+                {platform_label(k, use_legacy_rules_rust_platforms, triples): v for k, v in conditional_crate_features.items()} |
                 {"//conditions:default": []},
             ),
             crate_root = crate_root,
