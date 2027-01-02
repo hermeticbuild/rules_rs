@@ -276,6 +276,7 @@ def _family_for_os(os_name):
         "haiku",
         "hurd",
         "nto",
+        "qnx",
         "rtems",
     ]:
         return "unix"
