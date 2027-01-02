@@ -74,6 +74,8 @@ def _action_test_impl(ctx):
     action = actions[0]
     asserts.equals(env, "RustBindgen", action.mnemonic)
     argv = action.argv
+    output = argv[argv.index("--output") + 1]
+    asserts.true(env, output.startswith("bazel-out/cfg/bin/"), "Expected mapped bindgen output, got " + output)
     asserts.equals(env, ["--formatter=prettyplease"], [arg for arg in argv if arg.startswith("--formatter=")])
     for flag in ctx.attr.expected:
         asserts.equals(env, 1, len([arg for arg in argv if arg == flag]), "Expected exactly one {} in {}".format(flag, argv))
@@ -88,6 +90,7 @@ def _action_test(compiler):
         _action_test_impl,
         attrs = {"expected": attr.string_list(), "unexpected": attr.string_list(), "ordered_pairs": attr.string_dict()},
         config_settings = {
+            "//command_line_option:experimental_output_paths": "strip",
             "//command_line_option:extra_toolchains": [str(Label(":" + compiler))],
         },
     )
