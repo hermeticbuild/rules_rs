@@ -34,6 +34,36 @@ def render_select(non_platform_items, platform_items, use_legacy_rules_rust_plat
 
     return common_items, _format_branches(branches)
 
+def render_rustc_flags(flags, flags_select, triples, use_legacy_rules_rust_platforms):
+    if use_legacy_rules_rust_platforms:
+        # Triples can share a label or its constraints there, so keep what has always been generated.
+        return render_select(flags, flags_select, use_legacy_rules_rust_platforms)
+
+    if not flags_select:
+        return flags, ""
+
+    # Their order matters, and a flag such as `-C` can occur several times, so a branch has the full
+    # list of its platform. As in render_select(), platforms without a branch get the common flags.
+    common, _ = compute_select([], flags_select)
+    common = list(common)
+    _, own_flags = compute_select(flags, flags_select)
+    lists = [flags_select.get(triple, []) for triple in triples]
+    if not own_flags and all([items == lists[0] for items in lists]):
+        return flags + (lists[0] if lists else common), ""
+
+    selected = {triple: flags_select[triple] for triple in own_flags}
+    for triple in triples:
+        # Mac Catalyst also matches the branch of macOS. It keeps using that one if it has no flags of its own.
+        macos = triple.replace("-ios-macabi", "-darwin")
+        if triple in own_flags or macos in own_flags:
+            continue
+        if any([flags_select.get(platform, []) != common for platform in [triple, macos]]):
+            selected[triple] = flags_select.get(triple, [])
+
+    branches = [(platform_label(triple, False), repr(items)) for triple, items in selected.items()]
+    branches.append(("//conditions:default", repr(common) + ","))
+    return flags, _format_branches(branches)
+
 def render_select_build_script_env(platform_items, use_legacy_rules_rust_platforms):
     branches = [
         (platform_label(triple, use_legacy_rules_rust_platforms), items)
@@ -326,7 +356,7 @@ def render_rust_crate_call(attr, values, bazel_metadata = {}, extra_deps = "", i
     build_script_compile_data = [str(label) for label in getattr(attr, "build_script_compile_data", [])]
     build_script_data, conditional_build_script_data = render_select(attr.build_script_data, attr.build_script_data_select, use_legacy_rules_rust_platforms)
     build_script_tools, conditional_build_script_tools = render_select(attr.build_script_tools, attr.build_script_tools_select, use_legacy_rules_rust_platforms)
-    rustc_flags, conditional_rustc_flags = render_select(attr.rustc_flags, attr.rustc_flags_select, use_legacy_rules_rust_platforms)
+    rustc_flags, conditional_rustc_flags = render_rustc_flags(attr.rustc_flags, attr.rustc_flags_select, attr.crate_features_select, use_legacy_rules_rust_platforms)
     deps, conditional_deps = render_select(attr.deps + bazel_metadata.get("deps", []), attr.deps_select, use_legacy_rules_rust_platforms)
     link_deps, conditional_link_deps = render_select(getattr(attr, "link_deps", []), getattr(attr, "link_deps_select", {}), use_legacy_rules_rust_platforms)
     target_compatible_with, conditional_target_compatible_with = render_select(getattr(attr, "target_compatible_with", []), getattr(attr, "target_compatible_with_select", {}), use_legacy_rules_rust_platforms)
