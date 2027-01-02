@@ -9,6 +9,8 @@ load(
     "produce_tool_path",
     "produce_tool_suburl",
     "rust_archive_extension",
+    "rust_channel_manifest_suburl",
+    "rust_channel_stdlib_sha256",
     "rust_redist_manifest_url",
     "rust_redist_url_templates",
     "rust_src_archive",
@@ -96,10 +98,42 @@ def _rustc_lib_build_file_test_impl(ctx):
 
     return unittest.end(env)
 
+_CHANNEL_MANIFEST = {
+    "pkg": {
+        "rust-std": {
+            "target": {
+                "i686-apple-darwin": {"available": False},
+                "powerpc64le-unknown-linux-musl": {"available": True, "xz_hash": "le"},
+            },
+        },
+        "rustc": {
+            "target": {
+                "powerpc64-unknown-linux-musl": {"available": True},
+            },
+        },
+    },
+}
+
+def _rust_channel_manifest_test_impl(ctx):
+    env = unittest.begin(ctx)
+
+    asserts.equals(env, "channel-rust-1.92.0", rust_channel_manifest_suburl("1.92.0"))
+    asserts.equals(env, "channel-rust-1.92.0", rust_channel_manifest_suburl("1.92.0", "2025-12-11"))
+    asserts.equals(env, "2026-04-20/channel-rust-nightly", rust_channel_manifest_suburl("nightly", "2026-04-20"))
+
+    asserts.equals(env, "le", rust_channel_stdlib_sha256(_CHANNEL_MANIFEST, "powerpc64le-unknown-linux-musl"))
+    asserts.equals(env, False, rust_channel_stdlib_sha256(_CHANNEL_MANIFEST, "i686-apple-darwin"))
+
+    # Only the rust-std component counts; other components may list the target.
+    asserts.equals(env, False, rust_channel_stdlib_sha256(_CHANNEL_MANIFEST, "powerpc64-unknown-linux-musl"))
+
+    return unittest.end(env)
+
 _rust_tool_archive_names_test = unittest.make(_rust_tool_archive_names_test_impl)
 _rust_archive_urls_test = unittest.make(_rust_archive_urls_test_impl)
 _rust_analyzer_proc_macro_srv_versions_test = unittest.make(_rust_analyzer_proc_macro_srv_versions_test_impl)
 _rustc_lib_build_file_test = unittest.make(_rustc_lib_build_file_test_impl)
+_rust_channel_manifest_test = unittest.make(_rust_channel_manifest_test_impl)
 
 def rust_repository_utils_tests():
     return unittest.suite(
@@ -108,4 +142,5 @@ def rust_repository_utils_tests():
         _rust_archive_urls_test,
         _rust_analyzer_proc_macro_srv_versions_test,
         _rustc_lib_build_file_test,
+        _rust_channel_manifest_test,
     )

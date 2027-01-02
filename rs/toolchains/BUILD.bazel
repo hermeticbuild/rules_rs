@@ -98,6 +98,7 @@ bzl_library(
         "//rs/private:rustc_src_repository",
         "//rs/private:rustfmt_repository",
         "//rs/private:stdlib_repository",
+        "//rs/private:toml2json",
         "//rs/private:toolchain_labels_repository",
         "//rs/private:toolchains_repository",
         "@bazel_features//:features",
