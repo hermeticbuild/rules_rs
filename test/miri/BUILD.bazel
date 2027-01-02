@@ -1,3 +1,4 @@
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_rs//rs:rust_library.bzl", "rust_library")
 load("@rules_rs//rs:rust_proc_macro.bzl", "rust_proc_macro")
 load("@rules_rs//rs:rust_test.bzl", "rust_test")
@@ -76,11 +77,86 @@ rust_test(
     timeout = "long",
     srcs = ["expect_miri_failure.rs"],
     args = [
-        "$(rootpath :miri_detects_use_after_free)",
+        "$(rlocationpath :miri_detects_use_after_free)",
         "Undefined Behavior",
     ],
     data = [":miri_detects_use_after_free"],
     edition = "2024",
     target_compatible_with = NOT_WINDOWS,
     use_libtest_harness = False,
+    deps = ["@rules_rust//rust/runfiles"],
 )
+
+# Reads a generated file beside its source, which only a runfiles tree lays out
+# so.
+write_file(
+    name = "sidecar",
+    out = "sidecar.txt",
+    content = ["sidecar"],
+)
+
+miri_test(
+    name = "miri_sidecar_test",
+    timeout = "long",
+    srcs = ["miri_sidecar_test.rs"],
+    data = [":sidecar"],
+    edition = "2024",
+    miri_flags = ["-Zmiri-disable-isolation"],
+    target_compatible_with = NOT_WINDOWS,
+)
+
+# The runfiles manifest lists src_dir, a source directory, but not the crate
+# root under it.
+miri_test(
+    name = "miri_src_dir_test",
+    timeout = "long",
+    srcs = ["src_dir/lib.rs"],
+    data = ["src_dir"],
+    edition = "2024",
+    target_compatible_with = NOT_WINDOWS,
+)
+
+# The arguments file of this test has a 251-byte short path.
+miri_test(
+    name = "miri_long_args_path_test_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    srcs = ["miri_cfg_test.rs"],
+    edition = "2024",
+    tags = ["manual"],
+    target_compatible_with = NOT_WINDOWS,
+)
+
+# run_decoy_test runs it from a directory that holds a failing
+# miri/miri_decoy_test.rs.
+miri_test(
+    name = "miri_decoy_test",
+    srcs = ["miri_decoy_test.rs"],
+    edition = "2024",
+    tags = ["manual"],
+    target_compatible_with = NOT_WINDOWS,
+)
+
+# Run Miri tests as test data, so that their runner finds their files through
+# these tests' runfiles.
+[
+    rust_test(
+        name = name,
+        timeout = "long",
+        srcs = ["run_miri_test.rs"],
+        data = [test],
+        edition = "2024",
+        # An environment variable, unlike an argument, keeps a space in a path.
+        env = env | {"MIRI_TEST": "$(rlocationpath %s)" % test},
+        target_compatible_with = NOT_WINDOWS,
+        use_libtest_harness = False,
+        deps = ["@rules_rust//rust/runfiles"],
+    )
+    for name, test, env in [
+        ("run_long_args_path_test", ":miri_long_args_path_test_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", {}),
+        ("run_space_test", "//miri/with space:miri_space_test", {}),
+        (
+            "run_decoy_test",
+            ":miri_decoy_test",
+            {"MIRI_DECOY": "miri/miri_decoy_test.rs"},
+        ),
+    ]
+]

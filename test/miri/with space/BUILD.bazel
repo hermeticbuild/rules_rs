@@ -1,0 +1,15 @@
+load("@rules_rs//rs/experimental/miri:miri_test.bzl", "miri_test")
+
+# A Miri test in a package whose name has a space, which the runfiles manifest
+# escapes. //miri:run_space_test runs it.
+miri_test(
+    name = "miri_space_test",
+    srcs = ["miri_space_test.rs"],
+    edition = "2024",
+    tags = ["manual"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    visibility = ["//miri:__pkg__"],
+)
