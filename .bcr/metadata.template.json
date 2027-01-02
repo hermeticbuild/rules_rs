@@ -6,6 +6,12 @@
       "email": "dzbarsky@gmail.com",
       "github_user_id": 1565842,
       "github": "dzbarsky"
+    },
+    {
+      "name": "Corentin Kerisit",
+      "email": "corentin.kerisit@gmail.com",
+      "github_user_id": 1126594,
+      "github": "cerisier"
     }
   ],
   "repository": ["github:hermeticbuild/rules_rs"],
