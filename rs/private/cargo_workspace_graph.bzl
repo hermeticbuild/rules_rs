@@ -574,6 +574,59 @@ def resolve_cargo_workspace_members(
         workspace_dep_by_rename = workspace_dep_by_rename,
     )
 
+def _package_relative_src(src, package):
+    """Returns an absolute source path relative to the directory of its Cargo.toml.
+
+    Keeps any `..` in the rest of the path: if the package directory is a symbolic
+    link, `dir/../file` is not the same file as `file` next to the link.
+    """
+    return relative_to_workspace(src, paths.dirname(normalize_path(package["manifest_path"])))
+
+def _declared_example_src(path, package):
+    path = paths.normalize(normalize_path(path))
+    return _package_relative_src(path, package) if paths.is_absolute(path) else path
+
+def declared_cargo_examples(package, manifest, repo_root, workspace_cargo_toml):
+    """Returns the arguments of cargo_examples(), which depend only on Cargo.toml.
+
+    The targets in `cargo metadata` are not used, because they leave out an
+    example if its source file is missing.
+
+    Args:
+      package: The package from `cargo metadata`.
+      manifest: The decoded Cargo.toml of the package.
+      repo_root: The directory of the Cargo workspace.
+      workspace_cargo_toml: The label of the Cargo.toml of the workspace.
+    """
+    edition = package.get("edition", "2015")
+    declared = {
+        example["name"]: {
+            "crate_types": [
+                # Cargo accepts both spellings.
+                "proc-macro" if crate_type == "procmacro" else crate_type
+                for crate_type in example.get("crate-type") or example.get("crate_type") or ["bin"]
+            ],
+            "edition": example.get("edition", edition),
+            "required_features": example.get("required-features", []),
+            # Without a path, Cargo looks for the file by name.
+            "src": _declared_example_src(example["path"], package) if "path" in example else None,
+        }
+        for example in manifest.get("example", [])
+    }
+
+    package_dir = relative_to_workspace(paths.dirname(normalize_path(package["manifest_path"])), repo_root)
+    bazel_package = paths.normalize(paths.join(workspace_cargo_toml.package, paths.dirname(workspace_cargo_toml.name), package_dir))
+    return {
+        "autodiscover": (manifest.get("package") or manifest.get("project", {})).get(
+            "autoexamples",
+            # The 2015 edition turns discovery off if Cargo.toml has a list of examples, even an empty one.
+            edition != "2015" or "example" not in manifest,
+        ),
+        "bazel_package": "@@%s//%s" % (workspace_cargo_toml.repo_name, "" if bazel_package == "." else bazel_package),
+        "declared": declared,
+        "edition": edition,
+    }
+
 def workspace_dep_data(
         *,
         cargo_metadata,
@@ -602,14 +655,10 @@ def workspace_dep_data(
             if "cdylib" not in kinds and "bin" not in kinds:
                 continue
 
-            src_path = target.get("src_path")
-            if not src_path:
+            if not target.get("src_path"):
                 continue
 
-            entrypoint = normalize_path(src_path).removeprefix(repo_root + "/")
-            if package_dir and entrypoint.startswith(package_dir + "/"):
-                entrypoint = entrypoint.removeprefix(package_dir + "/")
-
+            entrypoint = _package_relative_src(target["src_path"], package)
             if "cdylib" in kinds:
                 shared_libraries[target["name"]] = entrypoint
             elif "bin" in kinds:

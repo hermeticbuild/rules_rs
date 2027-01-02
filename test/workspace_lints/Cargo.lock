@@ -5,6 +5,9 @@ version = 4
 [[package]]
 name = "opted_in"
 version = "0.1.0"
+dependencies = [
+ "opted_out",
+]
 
 [[package]]
 name = "opted_out"

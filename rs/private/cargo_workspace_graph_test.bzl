@@ -1,5 +1,5 @@
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load(":cargo_workspace_graph.bzl", "cargo_platforms", "cargo_toml_dependencies", "cargo_toml_fact", "locked_dependency_versions", "new_feature_resolutions", "resolve_cargo_workspace_members", "resolve_package_facts", "select_dependency_version", "split_lockfile_packages")
+load(":cargo_workspace_graph.bzl", "cargo_platforms", "cargo_toml_dependencies", "cargo_toml_fact", "declared_cargo_examples", "locked_dependency_versions", "new_feature_resolutions", "resolve_cargo_workspace_members", "resolve_package_facts", "select_dependency_version", "split_lockfile_packages", "workspace_dep_data")
 load(":resolver.bzl", "resolve")
 
 def _select_dependency_version_uses_package_name_impl(ctx):
@@ -536,6 +536,83 @@ def _optional_dependency_features_impl(ctx):
 
 optional_dependency_features_test = unittest.make(_optional_dependency_features_impl)
 
+def _declared_cargo_examples_impl(ctx):
+    env = unittest.begin(ctx)
+    package = {
+        "edition": "2021",
+        "manifest_path": "/ws/app/Cargo.toml",
+        # `cargo metadata` has no targets for examples without a source file.
+        "targets": [],
+    }
+    got = declared_cargo_examples(
+        package,
+        {"example": [
+            {"name": "inferred", "required-features": ["extra"]},
+            {"name": "shared", "path": "/ws/app/.././shared/demo.rs", "crate-type": ["rlib"]},
+            {"name": "parent", "path": "../../outside/demo.rs", "crate_type": ["cdylib"], "edition": "2018"},
+            {"name": "macros", "crate-type": ["procmacro"]},
+            {"name": "linked", "path": "./../app/demo.rs"},
+        ]},
+        "/ws",
+        Label("//rust:Cargo.toml"),
+    )
+    asserts.equals(env, {
+        "autodiscover": True,
+        "bazel_package": str(Label("//rust/app:x")).removesuffix(":x"),
+        "declared": {
+            "inferred": {"crate_types": ["bin"], "edition": "2021", "required_features": ["extra"], "src": None},
+            "shared": {"crate_types": ["rlib"], "edition": "2021", "required_features": [], "src": "../shared/demo.rs"},
+            "parent": {"crate_types": ["cdylib"], "edition": "2018", "required_features": [], "src": "../../outside/demo.rs"},
+            "macros": {"crate_types": ["proc-macro"], "edition": "2021", "required_features": [], "src": None},
+            # Not "demo.rs", because the package directory can be a symbolic link.
+            "linked": {"crate_types": ["bin"], "edition": "2021", "required_features": [], "src": "../app/demo.rs"},
+        },
+        "edition": "2021",
+    }, got)
+
+    one_example = {"example": [{"name": "inferred"}]}
+    for edition, manifest, expected in [
+        ("2015", {}, True),
+        ("2015", {"example": []}, False),
+        ("2015", one_example, False),
+        ("2015", one_example | {"package": {"autoexamples": True}}, True),
+        ("2018", {"package": {"autoexamples": False}}, False),
+        ("2018", {"project": {"autoexamples": False}}, False),
+    ]:
+        got = declared_cargo_examples(package | {"edition": edition}, manifest, "/ws/app", Label("//:Cargo.toml"))
+        asserts.equals(env, expected, got["autodiscover"])
+        asserts.equals(env, str(Label("//:x")).removesuffix(":x"), got["bazel_package"])
+    return unittest.end(env)
+
+declared_cargo_examples_test = unittest.make(_declared_cargo_examples_impl)
+
+def _workspace_dep_data_entrypoints_impl(ctx):
+    env = unittest.begin(ctx)
+    data = workspace_dep_data(
+        cargo_metadata = {"packages": [{
+            "dependencies": [],
+            "manifest_path": "/ws/app/Cargo.toml",
+            "name": "app",
+            "targets": [
+                {"name": "app", "kind": ["bin"], "src_path": "/ws/app/src/main.rs"},
+                {"name": "tool", "kind": ["bin"], "src_path": "/ws/shared/tool.rs"},
+                {"name": "linked", "kind": ["bin"], "src_path": "/ws/app/../app/shared.rs"},
+                {"name": "plugin", "kind": ["cdylib"], "src_path": "/ws/app/../shared/lib.rs"},
+            ],
+            "version": "0.1.0",
+        }]},
+        feature_resolutions_by_fq_crate = {},
+        platforms = cargo_platforms(["x86_64-unknown-linux-gnu"]),
+        repo_root = "/ws",
+        workspace_package = "",
+        use_legacy_rules_rust_platforms = False,
+    )["app"]
+    asserts.equals(env, {"app": "src/main.rs", "tool": "../shared/tool.rs", "linked": "../app/shared.rs"}, data["binaries"])
+    asserts.equals(env, {"plugin": "../shared/lib.rs"}, data["shared_libraries"])
+    return unittest.end(env)
+
+workspace_dep_data_entrypoints_test = unittest.make(_workspace_dep_data_entrypoints_impl)
+
 def cargo_workspace_graph_tests():
     return unittest.suite(
         "cargo_workspace_graph_tests",
@@ -553,4 +630,6 @@ def cargo_workspace_graph_tests():
         select_dependency_version_uses_req_for_duplicate_versions_test,
         split_lockfile_packages_finds_local_package_paths_test,
         optional_dependency_features_test,
+        declared_cargo_examples_test,
+        workspace_dep_data_entrypoints_test,
     )

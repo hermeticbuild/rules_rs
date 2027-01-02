@@ -8,6 +8,7 @@ load(
     "//rs/private:cargo_workspace_graph.bzl",
     "cargo_platforms",
     "cargo_toml_fact",
+    "declared_cargo_examples",
     "platform_label",
     "render_dep_data",
     "render_string_list",
@@ -28,6 +29,9 @@ load("//rs/private:registry_config_repository.bzl", "registry_config_repository"
 load("//rs/private:registry_utils.bzl", "CRATES_IO_REGISTRY", "registry_config_repo_name", "resolve_registry_source")
 load("//rs/private:repository_utils.bzl", "render_select", "spoke_repo_name")
 load("//rs/private:visibility.bzl", "visibility_with_internal_access")
+
+# A hub can be visible where the name rules_rs is not mapped to this module.
+_CARGO_EXAMPLES_BZL = str(Label("//rs/private:cargo_examples.bzl"))
 
 def _git_repo_remote_name(remote):
     scheme_separator = remote.find("://")
@@ -446,6 +450,10 @@ crate.annotation(
 
     workspace_lints_present = cfg.generate_lint_config and "lints" in workspace_cargo_toml_json.get("workspace", {})
     workspace_manifest_path = paths.join(repo_root, "Cargo.toml")
+    manifests = [
+        workspace_cargo_toml_json if _normalize_path(package["manifest_path"]) == workspace_manifest_path else toml.decode_file(mctx, package["manifest_path"])
+        for package in cargo_metadata["packages"]
+    ]
     lint_configs = {}
     lint_targets = [("cargo_lints", cargo_toml_lint_flags(workspace_cargo_toml_json))]
     if workspace_lints_present:
@@ -453,10 +461,7 @@ crate.annotation(
     lint_packages = cargo_metadata["packages"] if cfg.generate_lint_config else []
     for index, package in enumerate(lint_packages):
         manifest_path = _normalize_path(package["manifest_path"])
-        if manifest_path == workspace_manifest_path:
-            cargo_toml_json = workspace_cargo_toml_json
-        else:
-            cargo_toml_json = toml.decode_file(mctx, package["manifest_path"])
+        cargo_toml_json = manifests[index]
         lints = cargo_toml_json.get("lints", {})
         package_dir = _manifest_package_dir(manifest_path, repo_root)
         bazel_package = paths.join(workspace_package, package_dir) if package_dir else workspace_package
@@ -598,7 +603,11 @@ filegroup(
         use_legacy_rules_rust_platforms = use_legacy_rules_rust_platforms,
         lint_configs = lint_configs,
     )
-    _write_package_data(files, dep_data, sorted(resolved_platforms), hub_name)
+    examples_by_name = {
+        package["name"]: declared_cargo_examples(package, manifest, repo_root, cfg.cargo_toml)
+        for package, manifest in zip(cargo_metadata["packages"], manifests)
+    }
+    _write_package_data(files, dep_data, examples_by_name, sorted(resolved_platforms), hub_name)
     if not cfg.incompatible_no_root_crate_data:
         files["data.bzl"] = render_dep_data(dep_data)
         files["defs.bzl"] = _render_root_defs(resolved_platforms, hub_name)
@@ -665,12 +674,13 @@ def all_crate_deps(
         this_repo = repr("@" + hub_name + "//"),
     )
 
-def _write_package_data(files, dep_data, platforms, hub_name):
+def _write_package_data(files, dep_data, examples_by_name, platforms, hub_name):
     files["packages.bzl"] = "PACKAGES = %s\n" % repr({package: dep_data[package]["package_name"] for package in sorted(dep_data)})
     for data in dep_data.values():
         name = data["package_name"]
         files.setdefault(name + "/BUILD.bazel", "")
         files[name + "/data.bzl"] = """load("@rules_rs//rs/private:all_crate_deps.bzl", _all_crate_deps = "all_crate_deps")
+load({cargo_examples_bzl}, _cargo_examples = "cargo_examples")
 
 _CRATE_DATA = {crate_data}
 
@@ -679,6 +689,9 @@ def crate_data():
 
 def aliases():
     return _CRATE_DATA["aliases"]
+
+def examples():
+    return _cargo_examples(**{examples})
 
 def all_crate_deps(
         normal = False,
@@ -694,8 +707,10 @@ def all_crate_deps(
         filter_prefix = {this_repo} if cargo_only else None,
     )
 """.format(
+            cargo_examples_bzl = repr(_CARGO_EXAMPLES_BZL),
             # Keep empty branches so platform-only deps stay conditional.
             crate_data = repr(data | {"platforms": platforms}),
+            examples = repr(examples_by_name[name]),
             this_repo = repr("@" + hub_name + "//"),
         )
 
