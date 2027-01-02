@@ -1,0 +1,7 @@
+[package]
+name = "matrix-unused"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+matrix-helper = { path = "../helper", features = ["leaked"] }

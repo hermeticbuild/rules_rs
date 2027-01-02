@@ -1,0 +1,15 @@
+[package]
+name = "lib"
+version = "0.1.0"
+edition = "2024"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+number-format = { package = "itoa", version = "1" }
+wire = { package = "codec", version = "0.1" }
+
+[workspace]
+members = ["codec"]
+
+# The hub must find the member in this module, not in the root module.
+[patch.crates-io]
+codec = { path = "codec" }

@@ -1,0 +1,23 @@
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = ["syn/full"]
+
+[target.'cfg(windows)'.dependencies]
+derive = { path = "../derive" }
+engine = { path = "../engine", features = ["emit"] }
+
+[build-dependencies]
+syn = { version = "1", default-features = false }
+
+[target.'cfg(unix)'.build-dependencies]
+linkage = { path = "../linkage", features = ["runtime"] }
+
+[target.'cfg(windows)'.build-dependencies]
+linkage = { path = "../linkage", features = ["static"] }
+
+[dev-dependencies]
+syn = { version = "2", default-features = false }

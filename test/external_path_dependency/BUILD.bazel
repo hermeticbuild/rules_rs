@@ -11,6 +11,14 @@ rust_test(
     deps = ["@external_path_dependency//vendored-dependency"],
 )
 
+rust_test(
+    name = "legacy_platforms_test",
+    size = "small",
+    srcs = ["external_path_dependency_test.rs"],
+    edition = "2021",
+    deps = ["@legacy_platforms//vendored-dependency"],
+)
+
 sh_test(
     name = "manifest_watch_test",
     size = "medium",

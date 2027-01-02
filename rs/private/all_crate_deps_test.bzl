@@ -1,5 +1,5 @@
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load(":all_crate_deps.bzl", "all_crate_deps", "merge_structured_dep_specs")
+load(":all_crate_deps.bzl", "all_crate_deps", "crate_aliases", "merge_structured_dep_specs")
 
 def _merge_structured_dep_specs_dedupes_and_promotes_impl(ctx):
     env = unittest.begin(ctx)
@@ -101,6 +101,31 @@ def _all_crate_deps_dedupes_across_selected_kinds_impl(ctx):
 
     return unittest.end(env)
 
+def _crate_aliases_selects_kinds_impl(ctx):
+    env = unittest.begin(ctx)
+    linux = "//cfg:linux"
+    dep_data = {
+        "aliases": {"//:shared": "s"},
+        "aliases_by_kind": {
+            "build_deps": ([("//:build", "b"), ("//:shared", "s")], {}),
+            "deps": ([("//:normal", "n")], {linux: [("//:shared", "s")]}),
+            "dev_deps": ([("//:dev", "d")], {}),
+        },
+    }
+    asserts.equals(env, dep_data["aliases"], crate_aliases(dep_data, [linux]))
+    asserts.equals(env, {"//:normal": "n", "//:shared": "s"}, crate_aliases(dep_data, [linux], normal = True))
+    asserts.equals(env, {"//:build": "b", "//:dev": "d", "//:shared": "s"}, crate_aliases(dep_data, [linux], normal_dev = True, build = True))
+
+    # The shared alias must not be in the select() too.
+    asserts.equals(
+        env,
+        {"//:build": "b", "//:normal": "n", "//:shared": "s"},
+        crate_aliases(dep_data, [linux, "//cfg:windows"], normal = True, build = True),
+    )
+    asserts.equals(env, "select", type(crate_aliases(dep_data, [linux, "//cfg:windows"], normal = True)))
+    return unittest.end(env)
+
+crate_aliases_selects_kinds_test = unittest.make(_crate_aliases_selects_kinds_impl)
 merge_structured_dep_specs_dedupes_and_promotes_test = unittest.make(_merge_structured_dep_specs_dedupes_and_promotes_impl)
 merge_structured_dep_specs_applies_filter_prefix_test = unittest.make(_merge_structured_dep_specs_applies_filter_prefix_impl)
 all_crate_deps_defaults_to_normal_test = unittest.make(_all_crate_deps_defaults_to_normal_impl)
@@ -113,4 +138,5 @@ def all_crate_deps_tests():
         merge_structured_dep_specs_applies_filter_prefix_test,
         all_crate_deps_defaults_to_normal_test,
         all_crate_deps_dedupes_across_selected_kinds_test,
+        crate_aliases_selects_kinds_test,
     )

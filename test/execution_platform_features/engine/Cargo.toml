@@ -1,0 +1,10 @@
+[package]
+name = "engine"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+emit = ["codegen/default"]
+
+[build-dependencies]
+codegen = { path = "../codegen", default-features = false }
